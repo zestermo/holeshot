@@ -1,9 +1,9 @@
 -- port = the launch script's file name in the ports folder; rom = { system = Knulli system folder, path = full ROM path }.
 return {
   {
-    name = "Made for Dad",
+    name = "Holeshot Originals",
     games = {
-      { id = "dads-conquest", title = "Dad's Conquest", port = "Dad's Conquest.sh", note = "Take the continent from three rival generals" },
+      { id = "conquest", title = "Conquest", port = "Conquest.sh", note = "Take the continent from three rival generals" },
       { id = "orchard-drop", title = "Orchard Drop", port = "Orchard Drop.sh", note = "Drop and merge fruit up to a pumpkin" },
       { id = "patience", title = "Patience", port = "Patience.sh", note = "Klondike solitaire" },
       { id = "doubles", title = "Doubles", port = "Doubles.sh", note = "Slide and double the number tiles" },

@@ -1,6 +1,6 @@
 return {
-  player = "Dad",
-  -- Rival generals in Dad's Conquest; swap in family names.
+  player = "Driver",
+  -- Rival generals in Conquest; swap in any names.
   rivals = { "Red Fox", "Old Bear", "Grey Owl" },
   nintendo_layout = true,
 }

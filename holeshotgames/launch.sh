@@ -1,4 +1,5 @@
 #!/bin/bash
+# Shared by the game scripts in the ports folder; each passes its game id as $1.
 
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 
@@ -16,11 +17,10 @@ source "$controlfolder/control.txt"
 get_controls
 [ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
 
-PORTSDIR="/$directory/ports"
-GAMEDIR="$PORTSDIR/dadshq"
-LAUNCHFILE="$GAMEDIR/launch.txt"
+GAMEDIR="/$directory/ports/holeshotgames"
+GAME_ID="$1"
 
-> "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
+> "$GAMEDIR/log-$GAME_ID.txt" && exec > >(tee "$GAMEDIR/log-$GAME_ID.txt") 2>&1
 
 export XDG_DATA_HOME="$GAMEDIR/saves"
 export XDG_CONFIG_HOME="$GAMEDIR/saves"
@@ -38,20 +38,7 @@ fi
 source "$LOVE_RUNTIME"
 pm_platform_helper "$LOVE_BINARY"
 
-# HQ writes the chosen game to launch.txt and quits; we run it, then reopen HQ. No file means "exit HQ".
-while true; do
-  rm -f "$LAUNCHFILE"
-  cd "$GAMEDIR" || exit 1
-  $LOVE_RUN "$GAMEDIR/hq" "$LAUNCHFILE"
-  [ -f "$LAUNCHFILE" ] || break
-
-  IFS=$'\t' read -r kind target rompath < "$LAUNCHFILE"
-  echo "Dad's HQ launching: $kind | $target | $rompath"
-  case "$kind" in
-    port) bash "$PORTSDIR/$target" ;;
-    rom) emulatorlauncher -system "$target" -rom "$rompath" ;;
-    *) echo "Unknown launch kind '$kind' in $LAUNCHFILE"; break ;;
-  esac
-done
+cd "$GAMEDIR" || exit 1
+$LOVE_RUN "$GAMEDIR/app" "$GAME_ID" fullscreen
 
 pm_finish

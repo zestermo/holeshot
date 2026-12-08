@@ -7,7 +7,7 @@ from kit import ASSETS, write_lua
 from monkey import monkey
 
 HERE = Path(__file__).resolve().parent
-HQ = Path(__file__).resolve().parents[2] / "dadshq" / "hq"
+HQ = Path(__file__).resolve().parents[2] / "holeshot" / "hq"
 BIG, SMALL = 40, 24
 
 

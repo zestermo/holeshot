@@ -84,7 +84,7 @@ openTitle = function()
   items[#items + 1] = { label = "NEW GAME", run = function() startGame(false) end }
   items[#items + 1] = { label = "HOW TO PLAY", run = function() showHelp(openTitle) end }
   for _, t in ipairs(toggles()) do items[#items + 1] = t end
-  items[#items + 1] = { label = "BACK TO HQ", run = function() love.event.quit() end }
+  items[#items + 1] = { label = "BACK TO MENU", run = function() love.event.quit() end }
   menu = ui.menu(items)
   mode = "title"
 end
@@ -97,7 +97,7 @@ openPause = function()
   }
   for _, t in ipairs(toggles()) do items[#items + 1] = t end
   items[#items + 1] = { label = "QUIT TO TITLE", run = function() leave(); openTitle() end }
-  items[#items + 1] = { label = "BACK TO HQ", run = function() leave(); love.event.quit() end }
+  items[#items + 1] = { label = "BACK TO MENU", run = function() leave(); love.event.quit() end }
   menu = ui.menu(items)
   mode = "pause"
 end

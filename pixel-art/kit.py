@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image
 from pixelstudio import ramp, hex2rgba
 
-ASSETS = Path(__file__).resolve().parents[1] / "dadsgames" / "app" / "assets"
+ASSETS = Path(__file__).resolve().parents[1] / "holeshotgames" / "app" / "assets"
 INK = "#0e0f17"
 
 

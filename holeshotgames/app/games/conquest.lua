@@ -9,7 +9,7 @@ local ambient = require("lib.ambient")
 local sprites = require("lib.sprites")
 
 local G = {
-  title = settings.player:upper() .. "'S CONQUEST",
+  title = "CONQUEST",
   subtitle = "A WAR FOR THE CONTINENT",
   music = "march",
   help = {

@@ -1,6 +1,6 @@
 return {
-  title = "Dad's HQ",
-  name = "Dad",
+  title = "HOLESHOT",
+  name = "Driver",
 
   colors = {
     ink = "#10292a",

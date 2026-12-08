@@ -1,11 +1,11 @@
-# Dad's Games
+# Holeshot Games
 
-Eight small games that share one LÖVE 11.5 app and one retro look: a 320×240 pixel canvas scaled 2× to the RG35XX Pro's screen, a 24-colour palette, a built-in 5×7 pixel font, generated chiptune music and sound effects, and an optional CRT scanline filter. Every title screen carries his emblem, a blue monkey with a sunflower for one eye.
+Eight small games that share one LÖVE 11.5 app and one retro look: a 320×240 pixel canvas scaled 2× to the RG35XX Pro's screen, a 24-colour palette, a built-in 5×7 pixel font, generated chiptune music and sound effects, and an optional CRT scanline filter. Every title screen carries the Holeshot emblem, a blue monkey with a sunflower for one eye.
 
 | id | Game | Size |
 | --- | --- | --- |
 | `merge` | Orchard Drop: a fruit-and-veg merge-drop game | large |
-| `conquest` | Dad's Conquest: a territory war game against AI generals | large |
+| `conquest` | Conquest: a territory war game against AI generals | large |
 | `solitaire` | Patience: Klondike solitaire | small |
 | `tiles` | Doubles: a sliding number-tile puzzle | small |
 | `blocks` | Crate Packer: an 8×8 block-placement puzzle | small |
@@ -16,14 +16,14 @@ Eight small games that share one LÖVE 11.5 app and one retro look: a 320×240 p
 ## Run on your PC
 
 ```powershell
-& "C:\Program Files\LOVE\love.exe" dadsgames\app merge
+& "C:\Program Files\LOVE\love.exe" holeshotgames\app merge
 ```
 
 Swap `merge` for any id above; use `lovec.exe` instead of `love.exe` to see errors in a console. Keys: arrows, Z = A, X = B, S = X, A = Y, Q = L, W = R, Enter or Esc = Start, Backspace = Select.
 
 ## On the device
 
-Copy `dadsgames/` and the eight scripts (`Orchard Drop.sh`, `Dad's Conquest.sh`, `Patience.sh`, `Doubles.sh`, `Crate Packer.sh`, `Last Hand.sh`, `Hi-Lo Heist.sh`, `Showdown.sh`) into `roms/ports`. Each script hands its id to `dadsgames/launch.sh`, which runs the shared app through PortMaster's LÖVE 11.5 runtime. Dad's HQ lists the first five under "Made for Dad" and the card games under "The Back Room". Logs go to `dadsgames/log-<id>.txt` and saves to `dadsgames/saves/`. Every `.sh` file needs LF line endings.
+Copy `holeshotgames/` and the eight scripts (`Orchard Drop.sh`, `Conquest.sh`, `Patience.sh`, `Doubles.sh`, `Crate Packer.sh`, `Last Hand.sh`, `Hi-Lo Heist.sh`, `Showdown.sh`) into `roms/ports`. Each script hands its id to `holeshotgames/launch.sh`, which runs the shared app through PortMaster's LÖVE 11.5 runtime. The Holeshot launcher lists the first five under "Holeshot Originals" and the card games under "The Back Room". Logs go to `holeshotgames/log-<id>.txt` and saves to `holeshotgames/saves/`. Every `.sh` file needs LF line endings.
 
 ## Look
 
@@ -37,21 +37,21 @@ Copy `dadsgames/` and the eight scripts (`Orchard Drop.sh`, `Dad's Conquest.sh`,
   - **cards**: a full deck with real pip layouts, a king, queen and jack in four suit colours, a navy card back with the monkey medallion, and a jester-hat monkey joker.
   - **crates**: painted crates in every colour, small tray crates and dock planks.
   - **digits**: chunky tile numbers for Doubles, tinted per tile.
-  - **generals**: the Conquest portraits (the monkey in an officer's cap for Dad, then Red Fox, Old Bear, Grey Owl) and the crate icon.
-  - **monkey**: his emblem at 40 px and 24 px. The build script also writes the 40 px copy to `dadshq/hq/monkey.png` for the HQ header.
+  - **generals**: the Conquest portraits (the monkey in an officer's cap for the player, then Red Fox, Old Bear, Grey Owl) and the crate icon.
+  - **monkey**: the emblem at 40 px and 24 px. The build script also writes the 40 px copy to `holeshot/hq/monkey.png` for the launcher header.
   - **lasthand**: The House, lit and snuffed candles, two flame frames, the powder keg and the eight charm icons.
 
 ### Redrawing the art
 
-Each sheet comes from a script in `dads-hq/pixel-art/<sheet>/build.py`. The monkey lives in `pixel-art/monkey/monkey.py`, which the cards and generals scripts import, so rebuild those two after changing him. Each script also writes a zoomed `preview.png` beside itself. Never edit the PNGs by hand: change the script and run it again. It writes the PNG and its `.lua` layout file straight into `app/assets/`. The scripts need Python 3 with Pillow and numpy, plus the pixel-art-studio skill's `pixelstudio.py` at the path set at the top of each script.
+Each sheet comes from a script in `pixel-art/<sheet>/build.py`. The monkey lives in `pixel-art/monkey/monkey.py`, which the cards and generals scripts import, so rebuild those two after changing him. Each script also writes a zoomed `preview.png` beside itself. Never edit the PNGs by hand: change the script and run it again. It writes the PNG and its `.lua` layout file straight into `app/assets/`. The scripts need Python 3 with Pillow and numpy, plus `pixel-art/pixelstudio.py`, which is included.
 
 ```powershell
-cd dads-hq\pixel-art\fruit; python build.py
+cd pixel-art\fruit; python build.py
 ```
 
 ## Personalise
 
-`app/settings.lua`: his name, the rival generals' names in Dad's Conquest, and the A/B button layout. The Conquest panel shows nine letters of each name. Seat order picks the portrait: Dad, then fox, bear and owl.
+`app/settings.lua`: the player's name, the rival generals' names in Conquest, and the A/B button layout. The Conquest panel shows nine letters of each name. Seat order picks the portrait: the player, then fox, bear and owl.
 
 ## Writing a game
 
@@ -93,7 +93,7 @@ Shared modules:
 - `lib.fx`: `burst(x, y, colour, n, speed, gravity)`, `popup(text, x, y, colour, scale)`, `shake(amount)`, `flash(colour, alpha)`. Main draws fx on top of the game and resets it at every start.
 - `lib.juice`: `spring(x, k, d)` (`update`, `kick`, `set`, `target`), `counter(v)` (`update(dt, value)`, `text`, `scale`), `punch(t, amount, freq, decay)`, `card(image, quad, cx, cy, { r, s, sx, tx, ty, lift, glint, seed, sway, decorate })`, `sprite`, `shine`, `text(s, cx, cy, { s, r, c, shadow, glint })`, `wave(s, cx, y, opts)`, `swirl(x, y, w, h, { dark, mid, light })`, `table(top, bottom, farInset, felt, rim, glow)`. Positions are in 320×240 units; fractional values are fine.
 - `lib.sfx`: `play(name, pitch)` with move, select, back, drop, bump, merge, pop, place, clear, card, dice, hit, error, win, lose, drum.
-- `lib.save`: `load(ns)` returns a table (empty the first time), `store(ns, tbl)`, `remove(ns)`, `exists(ns)`. Plain data only (numbers, strings, booleans, tables with string or number keys). Saves are parsed as data, never executed, and written by temp file and rename with a `.bak` of the previous save. For slots, use names like `gridiron_slot1`. On the console they live in `ports/dadsgames/saves` on the SD card.
+- `lib.save`: `load(ns)` returns a table (empty the first time), `store(ns, tbl)`, `remove(ns)`, `exists(ns)`. Plain data only (numbers, strings, booleans, tables with string or number keys). Saves are parsed as data, never executed, and written by temp file and rename with a `.bak` of the previous save. For slots, use names like `gridiron_slot1`. On the console they live in `ports/holeshotgames/saves` on the SD card.
 - `lib.ui`: `menu(items, scale)`, `dim(a)`, `hints({ { "A", "PLAY" }, { "B", "BACK" } }, x, y, align)`.
 - `lib.input`: `down(action)` (includes `"l2"`/`"r2"`), `stick("left"|"right")` returns x, y in -1..1 with a 0.2 radial deadzone (`input.deadzone`), `move()` is the left stick or the D-pad, `axisX()`. Keyboard: Z/X/S/A = A/B/X/Y, Q/W = L1/R1, E/R = L2/R2, T/F/G/H = left stick, I/J/K/L = right stick, arrows = D-pad, Enter = Start, Backspace = Select.
 - `lib.ambient`: stateless background life driven by the clock: `clouds(n, y0, y1, speed, body, shade, alpha, seed)`, `cloud(...)`, `fireflies`, `leaves`, `sparkles`, `shimmer`.

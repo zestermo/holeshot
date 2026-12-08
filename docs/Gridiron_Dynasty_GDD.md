@@ -1,5 +1,5 @@
 # Gridiron Dynasty — Game Design Document
-**Dad’s HQ | v0.3 | December 8, 2026 | Working title**
+**Holeshot | v0.3 | December 8, 2026 | Working title**
 
 ## 1. Vision and scope
 A premium offline arcade American football game with a persistent professional franchise simulation. The player is coach, general manager and owner. Play offense directly; watch simulated defensive drives and optionally call defensive strategies. Real-world-inspired cities, entirely fictional fixed team identities, realistic athletes with unlockable traits, and timeless retro presentation with modern facilities are the design direction. Dynamic difficulty adapts to performance. No licensed assets, online services, purchases or touchscreen requirements.

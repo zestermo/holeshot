@@ -1,5 +1,5 @@
 # Crown & Country — Game Design Document
-**Dad’s HQ | v0.3 | December 8, 2026 | Working title**
+**Holeshot | v0.3 | December 8, 2026 | Working title**
 
 ## 1. Vision
 Build a living settlement from antiquity into a modern nation. Real-time isometric city building meets turn-based territorial strategy. Roads, zoning, infrastructure, services and industry create prosperity; research opens historical eras; trade, diplomacy and Risk-style conquest shape the world. Multiple fully playable cities with automated governors. Fictional nations in a historically plausible world. Gold-only construction costs, physical resources primarily for industry; simple taxes and policies; one numerical army strength per territory. Terraforming, bridges, tunnels and land reclamation. Balanced crises and hostile rivals. No online play, premium currencies or real-world waiting timers.
