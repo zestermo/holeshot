@@ -4,7 +4,7 @@ Status as of 2026-12-08. The design documents for the two final games are beside
 
 ## Where things stand
 
-- **Holeshot launcher:** written.
+- **Holeshot launcher:** rebuilt as a box-art home screen (shelves by genre, baked fonts and icons, boot splash, sounds, staging-light launch). The latest layout pass has not been run or reviewed on screen. Box art exists for all 18 listed games.
 - **Eight games:** Orchard Drop, Conquest, Patience, Doubles, Crate Packer, Last Hand, Hi-Lo Heist, Showdown. Written, with sprites and the motion pass (`lib/juice.lua`).
 - **Shared upgrade for the two final games:** written. `lib/input.lua` has both sticks, L2/R2 and release events; `lib/save.lua` parses saves as data and writes by temp file and rename.
 - **Gridiron Dynasty and Crown & Country:** not started.
