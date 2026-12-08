@@ -1,6 +1,6 @@
 # Holeshot
 
-A game launcher and a set of original games for the RG35XX Pro running Knulli. The launcher is a LÖVE 11.5 app that PortMaster starts like any other port. It shows curated collections, favourites and a "Continue" row, with a photo behind everything and the blue sunflower-eyed monkey emblem in the header.
+A game launcher and a set of original games for the RG35XX Pro running Knulli. The launcher is a LÖVE 11.5 app that PortMaster starts like any other port. It is a home screen of box-art cards on shelves: one shelf per collection, plus "Jump back in" for the last game played and favourites. The backdrop is a night drag strip that takes its glow from the selected game's cover, and starting a game runs the staging lights down to green.
 
 The eight original games ("Holeshot Originals" plus the card games in "The Back Room") live in `holeshotgames/`; see `holeshotgames/README.md`.
 
@@ -26,7 +26,8 @@ holeshot/
     config.lua       title, greeting name, colours, text size, button layout
     games.lua        collections and the games in them
     monkey.png       the emblem, written by pixel-art/monkey/build.py
-    photos/          drop .jpg/.png files here; one is picked per day
+    covers/          box art, one <game id>.png per game, written by pixel-art/covers/build.py
+    photos/          optional .jpg/.png backdrops; one is picked per day
 ```
 
 On the device it ends up as:
@@ -45,12 +46,13 @@ On the device it ends up as:
 & "C:\Program Files\LOVE\love.exe" holeshot\hq
 ```
 
-Keys: arrows to move, Enter or Z to choose, Esc or X to go back, F to toggle a favourite. On PC, choosing a game shows a "would launch" message instead of starting it.
+Keys: arrows to move between shelves and cards, Enter or Z to play, Esc or X to leave, F to toggle a favourite. On the console: D-pad or left stick, A to play, X for favourite, B to leave. On PC, choosing a game shows a "would launch" message instead of starting it.
 
 ## Personalise
 
 - `config.lua`: `name` (used in "Good evening, Driver"), `title`, `colors`, `text_scale` (1.25 for bigger text).
 - `games.lua`: one line per game. `port` is the launch script's exact file name in the ports folder. `rom` is for emulated games such as the PS1 Risk entry, which is commented out until you have the disc image.
+- `covers/`: box art. A game with no `covers/<id>.png` gets a generated card with its title. To add your own, save a 3:4 PNG (240×320 works well) named after the game's `id` in `games.lua`. The eight original covers are drawn by `pixel-art/covers/build.py`, which uses Windows display fonts for the logos, so run it on Windows.
 - `photos/`: any landscape photos. They're darkened behind the menu so text stays readable.
 
 ## Put it on the device

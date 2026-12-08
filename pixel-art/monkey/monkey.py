@@ -45,8 +45,9 @@ def monkey(size, cap=False, jester=False):
     cv.paint(circle(max(1, 0.12 * u), sx, ey - 0.02 * u), SEED, 0.12 * u, pivot=(sx, ey))
     for d in (-0.08 * u, 0.08 * u):
         cv.dot(d, 0.22 * u, MASK[0])
-    for k in range(-3, 4):
-        t = k / 3
+    n = max(3, int(round(0.2 * u)))
+    for k in range(-n, n + 1):
+        t = k / n
         cv.dot(t * 0.2 * u, 0.42 * u + (1 - t * t) * 0.09 * u, "#7a3a3a")
     if cap:
         cv.paint(ellipse(0.66 * u, 0.32 * u, 0, -0.62 * u), CAP, 0.6 * u, pivot=(0, -0.62 * u), hi=0.5)
