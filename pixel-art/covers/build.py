@@ -166,7 +166,7 @@ def logo(text, font, size, fill, outline=INK, ow=2, shadow=INK, sdy=2, arc=0, ti
         canvas[dy:dy + th, cx] = mask[:, cx]
     mask = canvas
     hh = mask.shape[0]
-    margin = ow + 3
+    margin = ow + sdy + 3
     full = np.zeros((hh + margin * 2, tw + margin * 2), bool)
     full[margin:margin + hh, margin:margin + tw] = mask
     mimg = Image.fromarray((full * 255).astype(np.uint8))
@@ -401,7 +401,7 @@ def big_card():
     def pip(cx, cy, rx=7, ry=9):
         d.polygon([(cx, cy - ry), (cx + rx, cy), (cx, cy + ry), (cx - rx, cy)], fill=red)
         d.polygon([(cx, cy + ry), (cx + rx, cy), (cx, cy)], fill=dark)
-        d.line([(cx - 2, cy - 4), (cx - 4, cy - 1)], fill=(255, 190, 190, 255))
+        d.line([(cx - 2, cy - 4), (cx - 4, cy - 1)], fill=(255, 190, 190, 255))  # big_card only
     for cx in (24, 46):
         for cy in (22, 49, 76):
             pip(cx, cy)
@@ -488,7 +488,385 @@ def showdown():
     return c
 
 
+def col(c, a=255):
+    return tuple(int(v) for v in rgb(c)) + (a,)
+
+
+ICON_K = 1.0
+
+
+class Scaled:
+    """ImageDraw wrapper that multiplies coordinates, so icons are drawn at their final size."""
+
+    def __init__(self, d, k):
+        self.d, self.k = d, k
+
+    def _s(self, v):
+        if isinstance(v, (int, float)):
+            return v * self.k
+        return [self._s(p) for p in v] if isinstance(v[0], (list, tuple)) else tuple(p * self.k for p in v)
+
+    def polygon(self, pts, **kw):
+        self.d.polygon([tuple(p) for p in self._s(pts)], **kw)
+
+    def rectangle(self, box, **kw):
+        self.d.rectangle(self._s(box), **kw)
+
+    def ellipse(self, box, **kw):
+        self.d.ellipse(self._s(box), **kw)
+
+    def pieslice(self, box, a, b, **kw):
+        self.d.pieslice(self._s(box), a, b, **kw)
+
+    def arc(self, box, a, b, **kw):
+        self.d.arc(self._s(box), a, b, **kw)
+
+    def rounded_rectangle(self, box, r, **kw):
+        self.d.rounded_rectangle(self._s(box), r * self.k, **kw)
+
+
+def icon(fn, size=64):
+    n = int(math.ceil(size * ICON_K))
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    fn(Scaled(ImageDraw.Draw(im), ICON_K))
+    return outlined(pad(im, 2), INK, 1)
+
+
+def at(k, builder, *args):
+    global ICON_K
+    ICON_K = k
+    im = builder(*args)
+    ICON_K = 1.0
+    return im
+
+
+def crown(main="#ffd23f", shade="#c98a12"):
+    def f(d):
+        d.polygon([(8, 48), (8, 20), (20, 34), (32, 10), (44, 34), (56, 20), (56, 48)], fill=col(main))
+        d.polygon([(32, 10), (44, 34), (56, 20), (56, 48), (32, 48)], fill=col(shade))
+        d.rectangle((8, 46, 56, 55), fill=col(main))
+        d.rectangle((8, 52, 56, 55), fill=col(shade))
+        for x, c in ((18, "#e43b44"), (32, "#41a6f6"), (46, "#e43b44")):
+            d.ellipse((x - 3, 47, x + 3, 53), fill=col(c))
+        for x, y in ((8, 20), (32, 10), (56, 20)):
+            d.ellipse((x - 4, y - 4, x + 4, y + 4), fill=col("#fff3a0"))
+    return icon(f)
+
+
+def sword(rot=0):
+    def f(d):
+        d.polygon([(32, 0), (36, 8), (36, 42), (28, 42), (28, 8)], fill=col("#e8eef2"))
+        d.polygon([(32, 0), (36, 8), (36, 42), (32, 42)], fill=col("#9fb0bd"))
+        d.rectangle((18, 42, 46, 46), fill=col("#ffd23f"))
+        d.rectangle((29, 46, 35, 57), fill=col("#6b3f24"))
+        d.ellipse((27, 55, 37, 63), fill=col("#ffd23f"))
+    im = icon(f)
+    return im.rotate(rot, Image.NEAREST, expand=True) if rot else im
+
+
+def pawn(main="#f4efe0", shade="#b9b09a"):
+    def f(d):
+        d.polygon([(25, 24), (39, 24), (46, 52), (18, 52)], fill=col(main))
+        d.polygon([(32, 24), (39, 24), (46, 52), (32, 52)], fill=col(shade))
+        d.ellipse((20, 4, 44, 28), fill=col(main))
+        d.pieslice((20, 4, 44, 28), -70, 90, fill=col(shade))
+        d.ellipse((25, 8, 31, 14), fill=col("#ffffff"))
+        d.rectangle((20, 24, 44, 28), fill=col(shade))
+        d.rounded_rectangle((12, 50, 52, 60), 3, fill=col(main))
+        d.rectangle((12, 56, 52, 60), fill=col(shade))
+    return icon(f)
+
+
+def big_star(r, main="#ffd23f", shade="#c98a12"):
+    n = r * 2 + 6
+    def f(d):
+        pts = []
+        for i in range(10):
+            a = -math.pi / 2 + i * math.pi / 5
+            k = r if i % 2 == 0 else r * 0.42
+            pts.append((n / 2 + math.cos(a) * k, n / 2 + math.sin(a) * k))
+        d.polygon(pts, fill=col(main))
+        for i in range(0, 10, 2):
+            d.polygon([pts[i], pts[(i + 1) % 10], (n / 2, n / 2)], fill=col(shade))
+    return icon(f, n)
+
+
+def castle(main="#b9b6c9", shade="#7d7a94"):
+    def f(d):
+        d.rectangle((14, 28, 50, 60), fill=col(main))
+        d.rectangle((32, 28, 50, 60), fill=col(shade))
+        for x in (6, 44):
+            d.rectangle((x, 14, x + 14, 60), fill=col(main))
+            d.rectangle((x + 8, 14, x + 14, 60), fill=col(shade))
+            for k in range(3):
+                d.rectangle((x + k * 5, 8, x + k * 5 + 3, 14), fill=col(main))
+            d.rectangle((x + 5, 22, x + 8, 30), fill=col(INK))
+        for k in range(5):
+            d.rectangle((16 + k * 7, 22, 20 + k * 7, 28), fill=col(main))
+        d.pieslice((24, 40, 40, 62), 180, 360, fill=col(INK))
+        d.rectangle((24, 50, 40, 60), fill=col(INK))
+    return icon(f)
+
+
+def globe(sea="#3b8fd6", land="#5fc26b"):
+    def f(d):
+        d.ellipse((4, 4, 60, 60), fill=col(sea))
+        d.pieslice((4, 4, 60, 60), -60, 80, fill=col("#2a6aa8"))
+        for poly_pts in ([(14, 16), (26, 10), (34, 18), (28, 30), (18, 32), (12, 24)], [(36, 30), (48, 26), (54, 36), (46, 48), (38, 44)], [(18, 40), (28, 38), (30, 50), (22, 54)]):
+            d.polygon(poly_pts, fill=col(land))
+        d.arc((4, 4, 60, 60), 0, 360, fill=col("#bfe3ff"))
+        d.ellipse((14, 10, 22, 18), fill=col("#ffffff", 120))
+    return icon(f)
+
+
+def train():
+    def f(d):
+        d.rectangle((6, 26, 52, 46), fill=col("#d7263d"))
+        d.rectangle((6, 38, 52, 46), fill=col("#8f1d1d"))
+        d.rectangle((38, 12, 56, 46), fill=col("#b81f2c"))
+        d.rectangle((42, 17, 52, 27), fill=col("#bfe3ff"))
+        d.rectangle((12, 12, 20, 26), fill=col("#2a2f45"))
+        d.rectangle((10, 9, 22, 13), fill=col("#14162a"))
+        d.ellipse((26, 20, 36, 28), fill=col("#ffd23f"))
+        d.polygon([(6, 46), (0, 54), (10, 54)], fill=col("#2a2f45"))
+        d.rectangle((4, 30, 8, 36), fill=col("#fff3a0"))
+        for x in (14, 30, 46):
+            d.ellipse((x - 7, 42, x + 7, 56), fill=col("#14162a"))
+            d.ellipse((x - 3, 46, x + 3, 52), fill=col("#9fb0bd"))
+    return icon(f)
+
+
+def hexes(c, color, alpha=0.5, r=11, y0=0, y1=H):
+    im = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(im)
+    dx, dy = r * 1.5, r * math.sqrt(3) / 2
+    for i in range(-1, int(W / dx) + 2):
+        for j in range(-1, int(H / dy / 2) + 2):
+            cx, cy = i * dx, j * dy * 2 + (dy if i % 2 else 0)
+            pts = [(cx + r * math.cos(k * math.pi / 3), cy + r * math.sin(k * math.pi / 3)) for k in range(6)]
+            d.polygon(pts, outline=255)
+    m = (np.array(im) > 0) & (YS >= y0) & (YS < y1)
+    c.tint(m, color, alpha)
+
+
+def checker(c, y0, light, dark, cell=15):
+    for y in range(y0, H):
+        k = (y - y0) / (H - y0)
+        scale = 0.45 + 0.55 * k
+        row = int(((y - y0) / (H - y0)) ** 0.6 * 6)
+        for x in range(W):
+            u = int(math.floor((x - W / 2) / (cell * scale)))
+            c.px[y, x] = rgb(light if (u + row) % 2 == 0 else dark)
+    c.tint(YS >= y0, INK, np.clip(1 - (YS - y0) / 30.0, 0, 1) * 0.8)
+
+
+def titles(c, lines):
+    for text, font, size, fill, y, kw in lines:
+        c.paste(logo(text, font, size, fill, **kw), 60, y)
+
+
+def unciv():
+    c = Cover()
+    c.fill(np.hypot(XS - 60, YS - 100) / 110.0, ["#2fb7a0", "#167a86", "#0f3f66", "#0a1f3d"], 8)
+    hexes(c, "#bff7ea", 0.35)
+    c.glow(60, 104, 54, "#fff6b0", 0.8)
+    c.paste(at(2.1, globe), 60, 116, "#06142a", 3, 4)
+    c.paste(crown(), 60, 62, "#06142a")
+    c.vignette(0.7)
+    titles(c, [("UNCIV", "CASTELAR.TTF", 30, ["#fff8c8", "#ffd23f", "#d98a12"], 22, dict(outline="#0a1f3d", shadow="#06142a", sdy=3, edge="#ffffff"))])
+    return c
+
+
+def freeciv():
+    c = Cover()
+    c.fill(YS / H, ["#1a1446", "#3a2a86", "#8a4fb0", "#f08a5c", "#ffd98a"], 9)
+    c.rays(60, 120, 14, "#fff1b8", 0.35, spin=0.2)
+    c.glow(60, 120, 60, "#fff1b8", 0.9)
+    for x in range(W):
+        hgt = int(20 + 9 * math.sin(x * 0.07 + 1) + 5 * math.sin(x * 0.19))
+        c.rect(x, H - hgt, x + 1, H, "#231a4a")
+    c.paste(at(2.05, castle), 60, 110, "#120c2c", 3, 4)
+    for x in (30, 90):
+        c.rect(x, 44, x + 1, 62, "#231a4a")
+        c.poly([(x + 1, 44), (x + 13, 48), (x + 1, 53)], "#e43b44")
+    titles(c, [("FREECIV", "FELIXTI.TTF", 26, ["#ffffff", "#fff3c4", "#ffd23f"], 22, dict(outline="#1a1446", shadow="#0c0828", sdy=3, edge="#ffffff"))])
+    return c
+
+
+def sevenkingdoms():
+    c = Cover()
+    c.fill(np.hypot(XS - 60, YS - 96) / 110.0, ["#c0392b", "#8f1d1d", "#4a0f18", "#1f060c"], 8)
+    c.rays(60, 100, 14, "#ffcf5c", 0.3, spin=0.11, r0=24)
+    c.glow(60, 100, 50, "#ffcf5c", 0.9)
+    for i in range(7):
+        a = math.pi + (i + 0.5) / 7 * math.pi
+        small = at(0.53, crown)
+        c.paste(small, 60 + math.cos(a) * 46, 126 + math.sin(a) * 50 + (10 if i in (0, 6) else 0), "#1f060c")
+    c.paste(sword(40), 44, 128, "#1f060c")
+    c.paste(sword(-40), 76, 128, "#1f060c")
+    c.vignette(0.8)
+    titles(c, [
+        ("SEVEN", "ENGR.TTF", 22, ["#fff8c8", "#ffd23f", "#c98a12"], 16, dict(outline="#1f060c", shadow="#000000", edge="#ffffff")),
+        ("KINGDOMS", "ENGR.TTF", 18, ["#fff8c8", "#ffd23f", "#c98a12"], 40, dict(outline="#1f060c", shadow="#000000", edge="#ffffff")),
+    ])
+    return c
+
+
+def wesnoth():
+    c = Cover()
+    c.fill(YS / H, ["#143d2b", "#1f6b45", "#6fae5a", "#e9d98a"], 8)
+    c.rays(60, 104, 12, "#fff6b0", 0.35, spin=0.26)
+    c.glow(60, 104, 56, "#fff6b0", 0.9)
+    for x in range(0, W, 3):
+        hgt = int(26 + 14 * abs(math.sin(x * 0.13)) + 6 * math.sin(x * 0.41))
+        c.poly([(x - 6, H), (x, H - hgt), (x + 6, H)], "#0e2f20")
+    c.paste(at(1.45, sword, 42), 46, 104, "#0a2418", 3, 4)
+    c.paste(at(1.45, sword, -42), 74, 104, "#0a2418", 3, 4)
+    def shield(d):
+        d.polygon([(10, 8), (54, 8), (54, 34), (32, 60), (10, 34)], fill=col("#2a5fb0"))
+        d.polygon([(32, 8), (54, 8), (54, 34), (32, 60)], fill=col("#1d3f7a"))
+        d.polygon([(10, 8), (54, 8), (54, 14), (10, 14)], fill=col("#ffd23f"))
+        d.polygon([(29, 14), (35, 14), (35, 56), (32, 60), (29, 56)], fill=col("#ffd23f"))
+    c.paste(icon(shield), 60, 112, "#0a2418", 3, 4)
+    titles(c, [
+        ("BATTLE FOR", "FELIXTI.TTF", 12, ["#fffbe6", "#ffe9b0"], 12, dict(outline="#0e2f20", ow=1, shadow="#0a2418", sdy=1)),
+        ("Wesnoth", "MATURASC.TTF", 32, ["#fffbe6", "#ffe08a", "#e3a531"], 36, dict(outline="#0e2f20", shadow="#0a2418", sdy=3, edge="#ffffff")),
+    ])
+    return c
+
+
+def lgeneral():
+    c = Cover()
+    c.fill((XS * 0.4 + YS) / (H + W * 0.4), ["#6b7a45", "#4b5e3a", "#2f3f28", "#1a2418"], 8)
+    blot = (np.sin(XS * 0.16 + 2) * np.cos(YS * 0.13) + np.sin((XS - YS) * 0.09)) > 0.55
+    c.tint(blot, "#1a2418", 0.75)
+    blot2 = (np.sin(XS * 0.11 - 1) * np.cos(YS * 0.19 + 2) + np.cos((XS + YS) * 0.07)) > 0.8
+    c.tint(blot2, "#a8a070", 0.6)
+    c.glow(60, 104, 50, "#fff3a0", 0.6)
+    c.paste(big_star(34), 60, 100, "#10160e", 3, 4)
+    for i, x in enumerate((20, 46, 74, 100)):
+        c.paste(big_star(9), x, 144 - (4 if i in (1, 2) else 0), "#10160e")
+    c.vignette(0.8)
+    c.paste(slab(108, 26, "#1a2418", 0, "#a8a070"), 60, 26)
+    titles(c, [("LGENERAL", "STENCIL.TTF", 22, ["#fffbe6", "#e9e0b0", "#b8ad78"], 26, dict(outline="#1a2418", ow=1, shadow="#000000", sdy=1, max_w=102))])
+    return c
+
+
+def asc():
+    c = Cover()
+    c.fill(np.hypot(XS - 60, YS - 104) / 100.0, ["#1f5a4a", "#123a36", "#0a1f24", "#050c12"], 8)
+    hexes(c, "#3ddc84", 0.5, r=12, y0=56)
+    for r in (20, 36, 52):
+        ringm = np.abs(np.hypot(XS - 60, YS - 108) - r) < 0.8
+        c.tint(ringm, "#3ddc84", 0.9)
+    ang = np.arctan2(YS - 108, XS - 60)
+    sweep = (ang > -1.2) & (ang < -0.6) & (np.hypot(XS - 60, YS - 108) < 52)
+    c.tint(sweep, "#3ddc84", 0.5)
+    for x, y in ((78, 92), (44, 124), (88, 130), (36, 94)):
+        c.rect(x - 1, y - 1, x + 2, y + 2, "#eaffb0")
+    c.paste(big_star(12, "#3ddc84", "#1f8a52"), 60, 108, "#050c12")
+    c.vignette(0.8)
+    kw = dict(outline="#050c12", ow=1, shadow="#000000", sdy=1, spacing=1)
+    titles(c, [
+        ("ADVANCED", "AGENCYB.TTF", 17, ["#eaffb0", "#3ddc84"], 12, kw),
+        ("STRATEGIC", "AGENCYB.TTF", 17, ["#eaffb0", "#3ddc84"], 28, kw),
+        ("COMMAND", "AGENCYB.TTF", 22, ["#ffffff", "#eaffb0", "#3ddc84"], 46, kw),
+    ])
+    return c
+
+
+def pockettactics():
+    c = Cover()
+    c.fill((XS + YS) / (W + H), ["#ffd166", "#ff9a3c", "#e4572e", "#7a2a4a"], 8)
+    hexes(c, "#ffffff", 0.35, r=14, y0=60)
+    c.glow(60, 110, 54, "#fff6b0", 0.8)
+    c.paste(at(0.8, pawn, "#3b8fd6", "#1f5a96"), 30, 124, "#4a1530")
+    c.paste(at(0.8, pawn, "#e43b44", "#8f1d1d"), 92, 124, "#4a1530")
+    c.paste(at(1.5, pawn), 60, 108, "#4a1530", 3, 4)
+    c.paste(at(0.5, sword, -30), 96, 84, "#4a1530")
+    kw = dict(outline="#3a1030", shadow="#12c2e9", sdy=3, edge="#ffffff")
+    titles(c, [
+        ("POCKET", "GILLUBCD.TTF", 26, ["#ffffff", "#fff3c4"], 18, dict(kw, tilt=3)),
+        ("TACTICS", "GILLUBCD.TTF", 26, ["#fff3a0", "#ffd23f"], 44, dict(kw, tilt=3)),
+    ])
+    return c
+
+
+def dreamchess():
+    c = Cover()
+    c.fill(YS / H, ["#0c0a2a", "#2a1a5e", "#6a3fa0", "#e08ad0"], 8)
+    c.stars(50, 11, y1=100)
+    c.glow(86, 62, 34, "#ffe9ff", 0.9)
+    moon = np.hypot(XS - 86, YS - 62) < 14
+    c.fill((XS - 72 + YS - 48) / 40.0, ["#ffffff", "#f4d8ff", "#c8a0e0"], 4, moon)
+    c.px[np.hypot(XS - 92, YS - 58) < 12] = c.px[2, 2]
+    checker(c, 112, "#e8d8ff", "#3a2a6a")
+    c.paste(at(0.75, pawn, "#2a1a4a", "#120a26"), 24, 112, "#0c0a2a")
+    c.paste(at(1.56, pawn), 62, 104, "#0c0a2a", 4, 5)
+    titles(c, [("DreamChess", "FORTE.TTF", 26, ["#ffffff", "#ffd8ff", "#e08ad0"], 24, dict(outline="#1a1040", shadow="#0c0a2a", sdy=3, tilt=5, edge="#ffffff"))])
+    return c
+
+
+def nicechess():
+    c = Cover()
+    c.fill(YS / H, ["#5ec8e8", "#a8e2f7", "#fff6d8"], 6)
+    c.rays(60, 100, 12, "#ffffff", 0.4, spin=0.15)
+    checker(c, 104, "#fff6d8", "#c98a4a")
+    c.paste(at(1.25, pawn, "#3a2a22", "#1f1612"), 88, 104, "#5a3a1a", 3, 4)
+    c.paste(at(1.44, pawn), 40, 108, "#5a3a1a", 3, 4)
+    titles(c, [
+        ("NICE", "BERNHC.TTF", 30, ["#ffffff", "#fff3c4"], 18, dict(outline="#3a2a22", shadow="#1b5fa0", sdy=3, edge="#ffffff", spacing=2)),
+        ("CHESS", "BERNHC.TTF", 30, ["#fff3a0", "#ffb52e"], 48, dict(outline="#3a2a22", shadow="#1b5fa0", sdy=3, edge="#ffffff", spacing=2)),
+    ])
+    return c
+
+
+def openttd():
+    c = Cover()
+    c.fill(YS / H, ["#2f8fd8", "#7fcdf2", "#d8f3ff"], 6)
+    c.glow(96, 60, 30, "#fff6b0", 1.0)
+    c.px[np.hypot(XS - 96, YS - 60) < 11] = rgb("#fff3a0")
+    far = YS > 96 + 6 * np.sin(XS * 0.08)
+    c.fill((YS - 96) / 30.0, ["#8fd66a", "#5fb04a"], 3, far)
+    near = YS > 124
+    c.fill((YS - 124) / 36.0, ["#4a9a3c", "#2f7030", "#1f4f26"], 4, near)
+    for x in range(-10, W, 9):
+        c.poly([(x, 138), (x + 4, 138), (x + 2, 146), (x - 2, 146)], "#5a3a22")
+    c.rect(0, 136, W, 138, "#c8ccd4")
+    c.rect(0, 144, W, 146, "#9aa0ac")
+    for cx, cy, r in ((34, 76, 9), (24, 64, 12), (10, 54, 14)):
+        c.px[np.hypot(XS - cx, YS - cy) < r] = rgb("#ffffff")
+        c.tint(np.hypot(XS - cx - 2, YS - cy - 3) < r - 2, "#c8d8e8", 0.6)
+    c.paste(at(1.6, train), 66, 104, "#1f4f26", 3, 3)
+    titles(c, [("OpenTTD", "BRITANIC.TTF", 28, ["#fff8c8", "#ffd23f", "#f08c2e"], 24, dict(outline="#1b3f6a", shadow="#12304a", sdy=3, tilt=-3, edge="#ffffff"))])
+    return c
+
+
+def wordmark():
+    text = logo("HOLESHOT", "impact.ttf", 46, ["#fff6d0", "#ffb000", "#e86a10"], "#0c0d12", 3, "#e3262e", 4, max_w=400, edge="#ffffff", spacing=2)
+    w, h = text.size
+    shear = 0.28
+    text = text.transform((w + int(h * shear), h), Image.AFFINE, (1, shear, -h * shear, 0, 1, 0), Image.NEAREST)
+    out = Image.new("RGBA", (text.width + 70, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    for i, c0 in enumerate(("#e3262e", "#ffb000", "#ffb000")):
+        x = 6 + i * 18
+        d.polygon([(x, h - 10), (x + 11, h - 10), (x + 11 + (h - 20) * shear, 10), (x + (h - 20) * shear, 10)], fill=col(c0), outline=col("#0c0d12"))
+    out.alpha_composite(text, (62, 0))
+    return out.resize((out.width * 2, out.height * 2), Image.NEAREST)
+
+
 COVERS = {
+    "unciv": unciv,
+    "freeciv": freeciv,
+    "sevenkingdoms": sevenkingdoms,
+    "wesnoth": wesnoth,
+    "lgeneral": lgeneral,
+    "asc": asc,
+    "pockettactics": pockettactics,
+    "dreamchess": dreamchess,
+    "nicechess": nicechess,
+    "openttd": openttd,
     "orchard-drop": orchard,
     "conquest": conquest,
     "patience": patience,
@@ -500,12 +878,14 @@ COVERS = {
 }
 
 OUT.mkdir(exist_ok=True)
-sheet = Image.new("RGB", ((W * 2 + 8) * 4 + 8, (H * 2 + 8) * 2 + 8), "#15161c")
+wordmark().save(OUT.parent / "logo.png")
+COLS = 6
+sheet = Image.new("RGB", ((W * 2 + 8) * COLS + 8, (H * 2 + 8) * 3 + 8), "#15161c")
 for i, (name, fn) in enumerate(COVERS.items()):
     im = fn().image()
     frame = ImageDraw.Draw(im)
     frame.rectangle((0, 0, W - 1, H - 1), outline=tuple(int(v) for v in rgb(INK)))
     big = im.resize((W * 2, H * 2), Image.NEAREST)
     big.save(OUT / (name + ".png"))
-    sheet.paste(big, (8 + (i % 4) * (W * 2 + 8), 8 + (i // 4) * (H * 2 + 8)))
+    sheet.paste(big, (8 + (i % COLS) * (W * 2 + 8), 8 + (i // COLS) * (H * 2 + 8)))
 sheet.save(HERE / "preview.png")

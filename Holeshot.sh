@@ -39,10 +39,12 @@ source "$LOVE_RUNTIME"
 pm_platform_helper "$LOVE_BINARY"
 
 # HQ writes the chosen game to launch.txt and quits; we run it, then reopen HQ. No file means "exit HQ".
+BOOT="boot"
 while true; do
   rm -f "$LAUNCHFILE"
   cd "$GAMEDIR" || exit 1
-  $LOVE_RUN "$GAMEDIR/hq" "$LAUNCHFILE"
+  $LOVE_RUN "$GAMEDIR/hq" "$LAUNCHFILE" "$BOOT"
+  BOOT="resume"
   [ -f "$LAUNCHFILE" ] || break
 
   IFS=$'\t' read -r kind target rompath < "$LAUNCHFILE"

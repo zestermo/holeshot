@@ -1,8 +1,8 @@
 # Holeshot
 
-A game launcher and a set of original games for the RG35XX Pro running Knulli. The launcher is a LÖVE 11.5 app that PortMaster starts like any other port. It is a home screen of box-art cards on shelves: one shelf per collection, plus "Jump back in" for the last game played and favourites. The backdrop is a night drag strip that takes its glow from the selected game's cover, and starting a game runs the staging lights down to green.
+A game launcher and a set of original games for the RG35XX Pro running Knulli. The launcher is a LÖVE 11.5 app that PortMaster starts like any other port. It is a home screen of box-art cards on shelves: Favourites (once any exist), Holeshot Originals, then one shelf per genre. It opens on the last game played. The backdrop takes its glow from the selected game's cover, and starting a game runs the staging lights down to green beside the game's box art.
 
-The eight original games ("Holeshot Originals" plus the card games in "The Back Room") live in `holeshotgames/`; see `holeshotgames/README.md`.
+The eight original games live in `holeshotgames/`; see `holeshotgames/README.md`.
 
 ## On a new machine
 
@@ -23,9 +23,10 @@ docs/                -> roadmap, decisions and design documents (stays on the PC
 holeshot/
   hq/                -> the launcher (LÖVE app)
     main.lua         menu, input, drawing
-    config.lua       title, greeting name, colours, text size, button layout
-    games.lua        collections and the games in them
-    monkey.png       the emblem, written by pixel-art/monkey/build.py
+    config.lua       colours, sounds on/off, button layout
+    games.lua        the genre list and every game
+    logo.png         the wordmark, written by pixel-art/covers/build.py
+    fonts/           the display and UI fonts, written by pixel-art/fonts/build.py
     covers/          box art, one <game id>.png per game, written by pixel-art/covers/build.py
     photos/          optional .jpg/.png backdrops; one is picked per day
 ```
@@ -50,9 +51,9 @@ Keys: arrows to move between shelves and cards, Enter or Z to play, Esc or X to 
 
 ## Personalise
 
-- `config.lua`: `name` (used in "Good evening, Driver"), `title`, `colors`, `text_scale` (1.25 for bigger text).
-- `games.lua`: one line per game. `port` is the launch script's exact file name in the ports folder. `rom` is for emulated games such as the PS1 Risk entry, which is commented out until you have the disc image.
-- `covers/`: box art. A game with no `covers/<id>.png` gets a generated card with its title. To add your own, save a 3:4 PNG (240×320 works well) named after the game's `id` in `games.lua`. The eight original covers are drawn by `pixel-art/covers/build.py`, which uses Windows display fonts for the logos, so run it on Windows.
+- `config.lua`: `colors`, `sounds`.
+- `games.lua`: `genres` is the shelf order; empty genres are hidden. Each game has one line with its `genre`; `original = true` puts it on the Holeshot Originals shelf as well. `port` is the launch script's exact file name in the ports folder. `rom` is for emulated games such as the PS1 Risk entry, which is commented out until you have the disc image.
+- `covers/`: every game needs `covers/<id>.png`, a 3:4 PNG (240×320 works well) named after its `id`; the launcher stops with a message if one is missing. All current covers are drawn by `pixel-art/covers/build.py`. That script and `pixel-art/fonts/build.py` use Windows display fonts, so run them on Windows.
 - `photos/`: any landscape photos. They're darkened behind the menu so text stays readable.
 
 ## Put it on the device
