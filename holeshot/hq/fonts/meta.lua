@@ -2,8 +2,8 @@
 return {
   glyphs = [=[ !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~]=],
   spacing = {
-    display = -14,
-    heading = -8,
+    title = -9,
+    heading = 0,
     ui = -2,
     small = -1,
   },

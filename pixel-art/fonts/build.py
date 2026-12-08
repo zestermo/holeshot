@@ -11,10 +11,10 @@ SEP = (255, 0, 255, 255)
 
 # name: (file, size, shear, tracking, variation)
 FACES = {
-    "display": ("impact.ttf", 44, 0.22, 1, None),
-    "heading": ("impact.ttf", 24, 0.22, 1, None),
-    "ui": ("bahnschrift.ttf", 19, 0, 0, b"SemiBold SemiCondensed"),
-    "small": ("bahnschrift.ttf", 15, 0, 1, b"SemiBold SemiCondensed"),
+    "title": ("impact.ttf", 30, 0.2, 1, None),
+    "heading": ("bahnschrift.ttf", 18, 0, 2, b"Bold SemiCondensed"),
+    "ui": ("bahnschrift.ttf", 17, 0, 0, b"SemiBold SemiCondensed"),
+    "small": ("bahnschrift.ttf", 14, 0, 1, b"SemiBold SemiCondensed"),
 }
 
 

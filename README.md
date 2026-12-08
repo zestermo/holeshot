@@ -1,6 +1,6 @@
 # Holeshot
 
-A game launcher and a set of original games for the RG35XX Pro running Knulli. The launcher is a LÖVE 11.5 app that PortMaster starts like any other port. It is a home screen of box-art cards on shelves: Favourites (once any exist), Holeshot Originals, then one shelf per genre. It opens on the last game played. The backdrop takes its glow from the selected game's cover, and starting a game runs the staging lights down to green beside the game's box art.
+A game launcher and a set of original games for the RG35XX Pro running Knulli. The launcher is a LÖVE 11.5 app that PortMaster starts like any other port. It is a home screen of box-art cards on shelves: Favourites (once any exist), Holeshot Originals, one shelf per genre, then All Games in alphabetical order. It always opens on the first card of the top shelf. The backdrop takes its glow from the selected game's cover, and starting a game runs the staging lights down to green beside the game's box art.
 
 The eight original games live in `holeshotgames/`; see `holeshotgames/README.md`.
 
@@ -26,7 +26,8 @@ holeshot/
     config.lua       colours, sounds on/off, button layout
     games.lua        the genre list and every game
     logo.png         the wordmark, written by pixel-art/covers/build.py
-    fonts/           the display and UI fonts, written by pixel-art/fonts/build.py
+    fonts/           the title and UI fonts, written by pixel-art/fonts/build.py
+    icons.png        shelf and status icons, written by pixel-art/icons/build.py
     covers/          box art, one <game id>.png per game, written by pixel-art/covers/build.py
     photos/          optional .jpg/.png backdrops; one is picked per day
 ```

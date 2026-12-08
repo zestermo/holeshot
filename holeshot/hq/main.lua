@@ -1,11 +1,17 @@
 local config = require("config")
 local library = require("games")
 local fontMeta = require("fonts.meta")
+local iconMeta = require("icons")
 
 local W, H = 640, 480
-local CW, CH, GAP = 120, 160, 18
-local LEFT, CLIP_Y, CARDS_Y, SHELF_H, FOOT_Y = 40, 178, 196, 216, 452
-local FAVS, ORIGINALS = "Favourites", "Holeshot Originals"
+local CW, CH, GAP = 132, 176, 16
+local LEFT, CLIP_Y, CARDS_Y, SHELF_H, FOOT_Y = 32, 88, 134, 232, 456
+local FAVS, ORIGINALS, ALL = "Favourites", "Holeshot Originals", "All Games"
+local SHELF_ICON = {
+  [FAVS] = "star", [ORIGINALS] = "flag", [ALL] = "grid", Strategy = "crown", Sports = "ball", Action = "bolt",
+  Puzzle = "puzzle", Cards = "spade", Board = "pawn", Simulation = "gear",
+}
+local iconSheet, iconQuads, glowMesh = nil, {}, nil
 
 local colors, fonts, sounds = {}, {}, {}
 local byId, covers, tints = {}, {}, {}
@@ -137,22 +143,16 @@ local function buildShelves()
   for _, genre in ipairs(library.genres) do
     add(genre, function(g) return g.genre == genre end)
   end
+  add(ALL, function() return true end)
+  table.sort(shelves[#shelves].games, function(a, b) return a.title:lower() < b.title:lower() end)
   sel.row = math.min(sel.row, #shelves)
   for i, s in ipairs(shelves) do
     if s.title == keep then sel.row = i end
   end
 end
 
-local function focusLast()
-  for i, s in ipairs(shelves) do
-    for j, g in ipairs(s.games) do
-      if g.id == store.last then
-        sel.row, s.col = i, j
-        anim.row = i
-        return
-      end
-    end
-  end
+local function icon(name, x, y, size)
+  love.graphics.draw(iconSheet, iconQuads[name], x, y, 0, size / iconMeta.cell, size / iconMeta.cell)
 end
 
 local function current()
@@ -250,12 +250,16 @@ function love.load(args)
   sounds.green = tone(1046, 0.4, 0.22)
   sounds.rev = tone(70, 1.0, 0.22, 260, 0.35)
   logo = love.graphics.newImage("logo.png")
+  iconSheet = love.graphics.newImage("icons.png")
+  for i, name in ipairs(iconMeta.names) do
+    iconQuads[name] = love.graphics.newQuad((i - 1) * iconMeta.cell, 0, iconMeta.cell, iconMeta.cell, iconSheet:getDimensions())
+  end
+  glowMesh = love.graphics.newMesh({ { 0, 0 }, { W, 0 }, { W, 300 }, { 0, 300 } }, "fan")
   indexGames()
   loadStore()
   photo = pickPhoto()
   battery = readBattery()
   buildShelves()
-  focusLast()
   local g = current()
   anim.glow = { tints[g.id][1], tints[g.id][2], tints[g.id][3] }
   if args[2] ~= "resume" then
@@ -347,18 +351,6 @@ local function clock()
   return string.format("%d:%02d %s", h, t.min, t.hour < 12 and "AM" or "PM")
 end
 
-local function star(x, y, r, c)
-  local pts = {}
-  for i = 0, 9 do
-    local a = -math.pi / 2 + i * math.pi / 5
-    local d = i % 2 == 0 and r or r * 0.45
-    pts[#pts + 1] = x + math.cos(a) * d
-    pts[#pts + 1] = y + math.sin(a) * d
-  end
-  love.graphics.setColor(c)
-  for _, tri in ipairs(love.math.triangulate(pts)) do love.graphics.polygon("fill", tri) end
-end
-
 local function drawBackground(t)
   love.graphics.clear(colors.asphalt)
   if photo then
@@ -368,49 +360,50 @@ local function drawBackground(t)
     love.graphics.setColor(with(colors.asphalt, 0.82))
     love.graphics.rectangle("fill", 0, 0, W, H)
   end
-  for i = 0, 10 do
-    love.graphics.setColor(with(anim.glow, 0.022 * (11 - i)))
-    love.graphics.rectangle("fill", 0, CLIP_Y - 16 - i * 16, W, 16)
-  end
-  love.graphics.setColor(with(anim.glow, 0.45))
-  love.graphics.rectangle("fill", 0, CLIP_Y - 1, W, 1)
-  local vx = W / 2
-  for i = 0, 5 do
-    local u = ((i + t * 1.2) % 6) / 6
-    local a, b = u * u, math.min(1, u + 0.06) ^ 2
-    local y0, y1 = CLIP_Y + (H - CLIP_Y) * a, CLIP_Y + (H - CLIP_Y) * b
-    love.graphics.setColor(with(colors.text, 0.03 + 0.05 * u))
-    love.graphics.polygon("fill", vx - 1 - 5 * a, y0, vx + 1 + 5 * a, y0, vx + 1 + 5 * b, y1, vx - 1 - 5 * b, y1)
-  end
+  local r, g, b = anim.glow[1], anim.glow[2], anim.glow[3]
+  local pulse = 0.26 + 0.03 * math.sin(t * 0.8)
+  glowMesh:setVertex(1, 0, 0, 0, 0, r, g, b, pulse)
+  glowMesh:setVertex(2, W, 0, 0, 0, r, g, b, pulse * 0.6)
+  glowMesh:setVertex(3, W, 300, 0, 0, r, g, b, 0)
+  glowMesh:setVertex(4, 0, 300, 0, 0, r, g, b, 0)
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(glowMesh)
 end
 
 local function drawHeader()
-  local drop = (1 - ease(anim.intro, 8)) * -50
-  local s = 32 / logo:getHeight()
+  local drop = (1 - ease(anim.intro, 8)) * -40
+  local s = 20 / logo:getHeight()
   love.graphics.setColor(1, 1, 1, 1)
-  love.graphics.draw(logo, 18, 8 + drop, 0, s, s)
-  love.graphics.setFont(fonts.ui)
-  love.graphics.setColor(colors.dim)
-  love.graphics.printf(clock() .. (battery and ("    " .. battery .. "%") or ""), 0, 14 + drop, W - 24, "right")
+  love.graphics.draw(logo, 12, 4 + drop, 0, s, s)
+  love.graphics.setFont(fonts.small)
+  love.graphics.setColor(colors.text)
+  local x = W - 14
+  if battery then
+    local label = battery .. "%"
+    x = x - fonts.small:getWidth(label)
+    love.graphics.print(label, x, 7 + drop)
+    x = x - 26
+    icon("battery", x, 3 + drop, 22)
+    love.graphics.setColor(battery > 20 and colors.green or colors.red)
+    love.graphics.rectangle("fill", x + 3, 11 + drop, 14 * battery / 100, 6)
+    love.graphics.setColor(colors.text)
+    x = x - 16
+  end
+  love.graphics.print(clock(), x - fonts.small:getWidth(clock()), 7 + drop)
 end
 
 local function drawHero()
-  local g, s = current()
+  local g = current()
   local k = ease(anim.change, 12)
-  local x = LEFT + (1 - k) * 24
-  love.graphics.setFont(fonts.small)
-  love.graphics.setColor(with(colors.amber, k))
-  love.graphics.print(s.title:upper() .. "   " .. s.col .. " / " .. #s.games, x, 58)
-  love.graphics.setFont(fonts.display)
-  local fit = math.min(1, (W - LEFT * 2 - 40) / fonts.display:getWidth(g.title:upper()))
-  love.graphics.setColor(with(colors.red, 0.9 * k))
-  love.graphics.print(g.title:upper(), x + 3, 77 + (1 - fit) * 20, 0, fit, fit)
+  local x = LEFT + (1 - k) * 20
+  local title = g.title:upper()
+  love.graphics.setFont(fonts.title)
+  local fit = math.min(1, (W - LEFT * 2) / fonts.title:getWidth(title))
   love.graphics.setColor(with(colors.text, k))
-  love.graphics.print(g.title:upper(), x, 74 + (1 - fit) * 20, 0, fit, fit)
+  love.graphics.print(title, x, 30, 0, fit, fit)
   love.graphics.setFont(fonts.ui)
   love.graphics.setColor(with(colors.dim, k))
-  love.graphics.print(g.note or "", x, 136)
-  if store.favs[g.id] then star(W - LEFT - 4, 68, 9, { with(colors.amber, k) }) end
+  love.graphics.print(g.note or "", x, 65)
 end
 
 local function drawCard(g, cx, cy, scale, on, bright, t, rot)
@@ -418,20 +411,23 @@ local function drawCard(g, cx, cy, scale, on, bright, t, rot)
   love.graphics.translate(cx, cy)
   love.graphics.rotate(rot or 0)
   love.graphics.scale(scale)
-  love.graphics.setColor(0, 0, 0, 0.5)
-  love.graphics.rectangle("fill", -CW / 2 + 3, -CH / 2 + 6, CW, CH, 3, 3)
+  for i = 1, 3 do
+    love.graphics.setColor(0, 0, 0, 0.16)
+    love.graphics.rectangle("fill", -CW / 2 - i + 1, -CH / 2 + i * 2, CW + i * 2 - 2, CH + i, 6, 6)
+  end
   local img = covers[g.id]
   love.graphics.setColor(bright, bright, bright, 1)
   love.graphics.draw(img, -CW / 2, -CH / 2, 0, CW / img:getWidth(), CH / img:getHeight())
   if store.favs[g.id] then
     love.graphics.setColor(with(colors.asphalt, 0.85))
-    love.graphics.circle("fill", CW / 2 - 12, -CH / 2 + 12, 9)
-    star(CW / 2 - 12, -CH / 2 + 12, 6, colors.amber)
+    love.graphics.circle("fill", CW / 2 - 13, -CH / 2 + 13, 10)
+    love.graphics.setColor(colors.amber)
+    icon("star", CW / 2 - 20, -CH / 2 + 5, 14)
   end
   if on then
-    love.graphics.setLineWidth(3)
-    love.graphics.setColor(colors.amber)
-    love.graphics.rectangle("line", -CW / 2 - 2, -CH / 2 - 2, CW + 4, CH + 4, 3, 3)
+    love.graphics.setLineWidth(2)
+    love.graphics.setColor(colors.text)
+    love.graphics.rectangle("line", -CW / 2 - 3, -CH / 2 - 3, CW + 6, CH + 6, 5, 5)
   end
   love.graphics.pop()
 
@@ -454,10 +450,16 @@ local function drawShelves(t)
     local y = CARDS_Y + d * SHELF_H + rise
     if y > CLIP_Y - SHELF_H and y < H then
       local focus = math.max(0, 1 - math.abs(d))
-      if focus < 0.98 then
-        love.graphics.setFont(fonts.heading)
-        love.graphics.setColor(with(colors.dim, 1 - focus))
-        love.graphics.print(s.title:upper(), LEFT, y - 34)
+      local c = i == sel.row and colors.text or colors.dim
+      love.graphics.setColor(with(i == sel.row and colors.amber or colors.dim, 0.55 + 0.45 * focus))
+      icon(SHELF_ICON[s.title], LEFT, y - 35, 20)
+      love.graphics.setFont(fonts.heading)
+      love.graphics.setColor(with(c, 0.55 + 0.45 * focus))
+      love.graphics.print(s.title:upper(), LEFT + 28, y - 34)
+      if i == sel.row then
+        love.graphics.setFont(fonts.small)
+        love.graphics.setColor(with(colors.dim, focus))
+        love.graphics.printf(s.col .. " / " .. #s.games, 0, y - 31, W - LEFT, "right")
       end
       local late
       for j, g in ipairs(s.games) do
@@ -471,7 +473,7 @@ local function drawShelves(t)
         end
       end
       if late then
-        local scale = 1.07 + anim.pop * 0.06 * math.cos(anim.change * 22)
+        local scale = 1.06 + anim.pop * 0.05 * math.cos(anim.change * 22)
         drawCard(late[1], late[2], y + CH / 2, scale, true, 1, t, anim.lean * 0.05)
       end
     end
@@ -480,24 +482,28 @@ local function drawShelves(t)
 end
 
 local function chip(x, y, letter, label)
-  love.graphics.setColor(colors.amber)
-  love.graphics.circle("fill", x + 9, y + 9, 9)
-  love.graphics.setFont(fonts.small)
-  love.graphics.setColor(colors.asphalt)
-  love.graphics.printf(letter, x, y + 9 - fonts.small:getHeight() / 2, 18, "center")
+  love.graphics.setLineWidth(1.5)
   love.graphics.setColor(colors.text)
-  love.graphics.print(label, x + 24, y + 9 - fonts.small:getHeight() / 2)
-  return x + 24 + fonts.small:getWidth(label) + 22
+  love.graphics.circle("line", x + 8, y + 8, 8)
+  love.graphics.setFont(fonts.small)
+  love.graphics.printf(letter, x, y + 8 - fonts.small:getHeight() / 2, 17, "center")
+  love.graphics.setColor(colors.dim)
+  love.graphics.print(label, x + 22, y + 8 - fonts.small:getHeight() / 2)
+  return x + 22 + fonts.small:getWidth(label) + 18
+end
+
+local function chipsWidth(list)
+  local w = -18
+  for _, c in ipairs(list) do w = w + 22 + fonts.small:getWidth(c[2]) + 18 end
+  return w
 end
 
 local function drawFooter()
   love.graphics.setColor(colors.asphalt)
   love.graphics.rectangle("fill", 0, FOOT_Y, W, H - FOOT_Y)
-  love.graphics.setColor(with(colors.text, 0.12))
-  love.graphics.rectangle("fill", 0, FOOT_Y, W, 1)
-  local x = chip(24, FOOT_Y + 6, "A", "PLAY")
-  x = chip(x, FOOT_Y + 6, "X", "FAVOURITE")
-  chip(x, FOOT_Y + 6, "B", "EXIT")
+  local list = { { "A", "PLAY" }, { "X", "FAVOURITE" }, { "B", "EXIT" } }
+  local x = W - 16 - chipsWidth(list)
+  for _, c in ipairs(list) do x = chip(x, FOOT_Y + 4, c[1], c[2]) end
   if toast.t > 0 then
     local tw = fonts.small:getWidth(toast.text) + 36
     local x0, y0 = (W - tw) / 2, FOOT_Y - 40
@@ -546,7 +552,7 @@ local function drawLaunch()
   local img = covers[launching.game.id]
   local slide = (1 - ease(t, 9)) * 260
   local go = launching.stage == 4 and (t - 0.63) or 0
-  local scale = 1.75 + (go > 0 and 0.12 * math.exp(-go * 8) * math.cos(go * 20) or 0)
+  local scale = 1.55 + (go > 0 and 0.12 * math.exp(-go * 8) * math.cos(go * 20) or 0)
   local cx, cy = 410 + slide, 240
   love.graphics.push()
   love.graphics.translate(cx, cy)
