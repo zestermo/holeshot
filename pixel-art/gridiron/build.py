@@ -7,10 +7,23 @@ from kit import ASSETS, write_lua
 
 # Players are drawn once, facing right, as layers: a body (two skin tones) plus a jersey and a helmet in greys
 # that the game multiplies by each team's colours. The game mirrors them to face left.
+# They are drawn twice, each at its final size: gridiron.png for the wide camera and gridiron_close.png, half as
+# big again, for the close one. Poses are written in the small sheet's pixels and K scales them when drawing.
 HERE = Path(__file__).resolve().parent
+K = 1
 CW, CH = 20, 22
 OX, GROUND, LIFT = 10, 18, 1.5
 BALL = 7
+
+
+def configure(k):
+    global K, CW, CH, OX, BALL
+    K = k
+    CW, CH = int(20 * k), int(22 * k)
+    OX = CW // 2
+    BALL = 7 if k == 1 else 11
+
+
 NONE, SKIN, JERSEY, PANTS, HELMET, SHOE, MASK = range(7)
 INK = (14, 15, 23, 255)
 
@@ -47,6 +60,9 @@ class Fig:
             self.shade[y, x] = shade
 
     def seg(self, a, b, part, shade, w=2):
+        if K != 1:
+            a, b = (a[0] * K, a[1] * K), (b[0] * K, b[1] * K)
+            w = rnd(w * K)
         n = int(max(abs(b[0] - a[0]), abs(b[1] - a[1])) * 2) + 1
         for i in range(n + 1):
             t = i / n
@@ -56,12 +72,15 @@ class Fig:
                     self.put(rnd(x + dx - (w - 1) / 2), rnd(y + dy - (w - 1) / 2), part, shade)
 
     def disc(self, cx, cy, r, part, shade):
+        cx, cy, r = cx * K, cy * K, r * K
         for y in range(CH):
             for x in range(CW):
                 if (x - cx) ** 2 + (y - cy) ** 2 <= r * r:
                     self.put(x, y, part, shade)
 
     def helmet(self, cx, cy):
+        if K != 1:
+            return self.helmet_close(cx * K, cy * K)
         cx, cy = rnd(cx), rnd(cy)
         for dy in range(-2, 3):
             for dx in range(-2, 3):
@@ -73,6 +92,27 @@ class Fig:
         self.put(cx + 2, cy + 1, SKIN, 1)
         self.put(cx + 3, cy + 1, MASK, 2)
         self.put(cx + 2, cy + 2, MASK, 1)
+
+    def helmet_close(self, cx, cy):
+        """The larger helmet: a round shell lit from the top left, an ear hole, the face and a two-bar mask."""
+        cx, cy = rnd(cx), rnd(cy)
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                if dx * dx + dy * dy > 13.5:
+                    continue
+                shade = 3 if dx + dy <= -3 else (1 if dx + dy >= 3 else 2)
+                self.put(cx + dx, cy + dy, HELMET, shade)
+        self.put(cx - 1, cy + 1, HELMET, 1)
+        for dy, shade in ((0, 2), (1, 2), (2, 1)):
+            self.put(cx + 2, cy + dy, SKIN, shade)
+            self.put(cx + 3, cy + dy, SKIN, shade)
+        self.put(cx + 3, cy - 1, HELMET, 2)
+        for dy in (0, 1, 2, 3):
+            self.put(cx + 4, cy + dy, MASK, 2 if dy < 3 else 1)
+        self.put(cx + 5, cy + 1, MASK, 3)
+        self.put(cx + 5, cy + 2, MASK, 2)
+        self.put(cx + 3, cy + 3, MASK, 1)
+        self.put(cx + 2, cy + 3, MASK, 1)
 
     def light(self):
         """Top edges of near parts catch the light; undersides of the torso fall into shade."""
@@ -91,12 +131,22 @@ def limb(f, root, joints, upper, lower, shade, foot=False):
     a, b = joints
     f.seg(root, a, upper, shade)
     f.seg(a, b, lower, shade)
-    if foot:
-        f.put(rnd(b[0]), rnd(b[1]), SHOE, 1 if shade else 0)
-        f.put(rnd(b[0]) + 1, rnd(b[1]), SHOE, 1 if shade else 0)
-        f.put(rnd(b[0]), rnd(b[1]) - 1, SHOE, 2 if shade else 0)
+    x, y = rnd(b[0] * K), rnd(b[1] * K)
+    if foot and K != 1:
+        for dx in (-1, 0, 1, 2):
+            f.put(x + dx, y + 1, SHOE, 1 if shade else 0)
+        for dx in (-1, 0, 1):
+            f.put(x + dx, y, SHOE, 2 if shade else 0)
+        f.put(x + 2, y, SHOE, 3 if shade else 0)
+    elif foot:
+        f.put(x, y, SHOE, 1 if shade else 0)
+        f.put(x + 1, y, SHOE, 1 if shade else 0)
+        f.put(x, y - 1, SHOE, 2 if shade else 0)
+    elif K != 1:
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            f.put(x + dx - 1, y + dy - 1, SKIN, 3 if shade else 1)
     else:
-        f.put(rnd(b[0]), rnd(b[1]), SKIN, 3 if shade else 1)
+        f.put(x, y, SKIN, 3 if shade else 1)
 
 
 def figure(hip, sh, head, arm_n, arm_f, leg_n, leg_f, dy=0):
@@ -217,25 +267,51 @@ def ball(rows):
     return img
 
 
+def ball_close(i):
+    """The larger ball, turned an eighth of a circle each frame: a pointed oval, dark underneath, laces on top."""
+    img = np.zeros((BALL, BALL, 4), np.uint8)
+    a = [0, -math.pi / 4, math.pi / 2, math.pi / 4][i]
+    c = (BALL - 1) / 2
+    for y in range(BALL):
+        for x in range(BALL):
+            dx, dy = x - c, y - c
+            u = dx * math.cos(a) + dy * math.sin(a)
+            v = -dx * math.sin(a) + dy * math.cos(a)
+            if abs(u) > 5.2:
+                continue
+            half = 2.9 * (1 - (abs(u) / 5.2) ** 1.7)
+            if abs(v) > half + 0.25:
+                continue
+            col = "b"
+            if dy - dx * 0.25 > half * 0.45:
+                col = "d"
+            if abs(v) < 0.7 and abs(u) < 2.2 and col == "b":
+                col = "w"
+            img[y, x] = BALL_COL[col]
+    return img
+
+
 def tinted(grey, color):
     out = grey.astype(float)
     out[..., :3] *= np.array(color[:3]) / 255.0
     return Image.fromarray(out.astype(np.uint8), "RGBA")
 
 
-def main():
+def build(k, name):
+    configure(k)
     figs = poses()
     n = len(figs)
+    balls = [ball(rows) for rows in BALLS] if k == 1 else [ball_close(i) for i in range(len(BALLS))]
     sheet = np.zeros((CH * 4 + BALL, CW * n, 4), np.uint8)
     for i, f in enumerate(figs):
         for row, img in enumerate(layers(f)):
             sheet[row * CH:(row + 1) * CH, i * CW:(i + 1) * CW] = img
-    for i, rows in enumerate(BALLS):
-        sheet[CH * 4:CH * 4 + BALL, i * BALL:(i + 1) * BALL] = ball(rows)
+    for i, img in enumerate(balls):
+        sheet[CH * 4:CH * 4 + BALL, i * BALL:(i + 1) * BALL] = img
     ASSETS.mkdir(parents=True, exist_ok=True)
     out = Image.fromarray(sheet, "RGBA")
-    out.save(ASSETS / "gridiron.png")
-    write_lua(ASSETS / "gridiron.lua", "-- Generated by pixel-art/gridiron/build.py\n"
+    out.save(ASSETS / f"{name}.png")
+    write_lua(ASSETS / f"{name}.lua", "-- Generated by pixel-art/gridiron/build.py\n"
               f"return {{ cw = {CW}, ch = {CH}, ox = {OX}, oy = {CH - 1}, "
               "rows = { skin = { 0, 1 }, jersey = 2, helmet = 3 }, "
               "frames = { stand = 0, set = 1, run = 2, runN = 6, wind = 8, throw = 9, catch = 10, block = 11, "
@@ -244,15 +320,26 @@ def main():
 
     kits = [((226, 59, 68), (255, 205, 117), 0), ((41, 54, 111), (148, 176, 194), 1)]
     prev = Image.new("RGBA", (CW * n, CH * len(kits) + BALL + 2), (56, 150, 84, 255))
-    for k, (jersey, helmet, tone) in enumerate(kits):
+    for j, (jersey, helmet, tone) in enumerate(kits):
         for i in range(n):
             def cell(row):
                 return out.crop((i * CW, row * CH, (i + 1) * CW, (row + 1) * CH))
-            prev.alpha_composite(cell(tone), (i * CW, k * CH))
-            prev.alpha_composite(tinted(np.array(cell(2)), jersey), (i * CW, k * CH))
-            prev.alpha_composite(tinted(np.array(cell(3)), helmet), (i * CW, k * CH))
+            prev.alpha_composite(cell(tone), (i * CW, j * CH))
+            prev.alpha_composite(tinted(np.array(cell(2)), jersey), (i * CW, j * CH))
+            prev.alpha_composite(tinted(np.array(cell(3)), helmet), (i * CW, j * CH))
     prev.alpha_composite(out.crop((0, CH * 4, BALL * len(BALLS), CH * 4 + BALL)), (1, CH * len(kits) + 1))
-    prev.resize((prev.width * 6, prev.height * 6), Image.NEAREST).save(HERE / "preview.png")
+    return prev
+
+
+def main():
+    wide = build(1, "gridiron")
+    close = build(1.5, "gridiron_close")
+    # Both sets side by side at four screen pixels to one, so their sizes compare as they will in the game.
+    z = 4
+    prev = Image.new("RGBA", (max(wide.width, close.width) * z, (wide.height + close.height + 2) * z), (26, 28, 44, 255))
+    prev.alpha_composite(wide.resize((wide.width * z, wide.height * z), Image.NEAREST), (0, 0))
+    prev.alpha_composite(close.resize((close.width * z, close.height * z), Image.NEAREST), (0, (wide.height + 2) * z))
+    prev.save(HERE / "preview.png")
 
 
 main()

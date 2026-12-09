@@ -35,6 +35,34 @@ M.DIFFS = {
   { name = "LEGEND", react = 0.19, cover = 1.08, tackle = 0.1, rush = 1.45, err = 1.3, opp = 0.09, pursuit = 1.11 },
 }
 
+-- The same numbers for the plays where the computer has the ball and the player's side defends. Here they
+-- describe the player's own defenders, so a higher level makes them slower and looser, and err is the opposing
+-- quarterback's throwing error.
+M.DDIFFS = {
+  { react = 0.26, cover = 1.04, tackle = -0.04, rush = 1.0, err = 2.6, pursuit = 1.07, shed = 0.4, reach = 0.25 },
+  { react = 0.3, cover = 1.0, tackle = -0.07, rush = 0.95, err = 2.2, pursuit = 1.06, shed = 0.34, reach = 0.22 },
+  { react = 0.33, cover = 0.98, tackle = -0.08, rush = 0.92, err = 2.0, pursuit = 1.055, shed = 0.3, reach = 0.2 },
+  { react = 0.36, cover = 0.96, tackle = -0.09, rush = 0.88, err = 1.8, pursuit = 1.05, shed = 0.26, reach = 0.18 },
+}
+
+function M.defLevel(di, dyn)
+  local b = M.DDIFFS[di]
+  dyn = dyn or 0
+  return {
+    react = b.react * (1 + dyn), cover = b.cover * (1 - dyn * 0.6), tackle = b.tackle - dyn * 0.4,
+    rush = b.rush * (1 - dyn), err = b.err * (1 - dyn), pursuit = b.pursuit * (1 - dyn * 0.3), shed = b.shed * (1 - dyn), reach = b.reach,
+  }
+end
+
+-- The defensive calls of D.calls as the field knows them, and what the coach is told about each.
+local CALLS = { "man2", "blitz", "run", "deep" }
+local CALL_NOTES = {
+  "Man to man with two safeties deep. Sound against anything.",
+  "Two linebackers rush. Quick pressure, one safety left deep.",
+  "Eight men near the line. Stops the run, thin behind it.",
+  "Three men deep behind man coverage. Nothing over the top; the middle is soft.",
+}
+
 -- The difficulty row for a level, bent by the dynamic adjustment (-0.1 easier .. 0.1 harder).
 function M.level(di, dyn)
   local b = M.DIFFS[di]
@@ -83,7 +111,14 @@ function M.begin(o)
   local kitOpp = o.home and { jersey = "white", helmet = self.opp.jersey } or self.opp
   if kitOpp.helmet == "white" and kitMe.jersey == "white" then kitOpp = white end
   self.kits = { off = kitMe, def = kitOpp }
+  -- When the opponent has the ball the same kits swap sides.
+  self.dkits = { off = kitOpp, def = kitMe }
   self.qlen, self.diff = o.qlen, o.diff
+  self.ddiff = o.ddiff or M.defLevel(o.C and o.C.di or 2, o.C and o.C.dyn or 0)
+  self.defView, self.simDrive, self.sawReplay = false, false, false
+  -- The close camera for runs is the coach's choice, kept with his career.
+  self.close = not (o.C and o.C.cam == "wide")
+  F.setZoom(1, true)
   self.navHeld, self.msg, self.fn, self.dr = nil, nil, nil, nil
   self.routes, self.showSim, self.special = true, false, false
   self.call = 1
@@ -160,7 +195,7 @@ end
 
 function M:toHuddle()
   local m = self.m
-  self.mode, self.showSim = "huddle", true
+  self.mode, self.showSim, self.defView, self.sawReplay, self.kickView = "huddle", true, false, false, false
   if m.conv and self.pages[self.page].special then self:setPage(1) end
   if not m.conv then self:checkpoint("huddle") end
   self:preview()
@@ -221,6 +256,7 @@ function M:begin2(n, yl)
   end
   if n == "opp" then return self:startDrive(yl or 25) end
   if n == "drive" then
+    if not self.simDrive then return self:defHuddle() end
     self.mode, self.driveT = "drive", 0.8
     return
   end
@@ -356,7 +392,9 @@ function M:playOver(r)
     sfx.play("clear")
     local who = r.carrier and D.last(r.carrier) or self.me.name
     return self:banner("TOUCHDOWN!", "lime", 2.2, function()
-      self:replay(function() self.mode, self.patSel = "pat", 1 end)
+      local pat = function() self.mode, self.patSel = "pat", 1 end
+      if self.sawReplay or self:replays() == "off" then return pat() end
+      self:replay(pat)
     end, who .. " SCORES FOR " .. self.me.city)
   elseif r.kind == "int" or (r.kind == "fumble" and r.lost) then
     sound, color = "lose", "coral"
@@ -378,6 +416,8 @@ function M:playOver(r)
     local spot = r.kind == "incomplete" and m.yl or clamp(round(r.spot - 10), 1, 99)
     local g = spot - m.yl
     self:credit(r, g, false)
+    -- A long catch or a long run is worth a second look.
+    self.bigGain = self:replays() == "big" and r.kind ~= "fumble" and (g >= 15 and (not r.passer or g >= 20))
     m.yl = spot
     m.run = r.kind == "tackle" or r.kind == "fumble"
     if g >= m.togo then
@@ -401,16 +441,49 @@ function M:playOver(r)
     end
   end
   sfx.play(sound)
-  self:banner(text, color, 1.7, function() self:next(n, yl) end, sub)
+  local go = function() self:next(n, yl) end
+  if self.bigGain then
+    self.bigGain = nil
+    local after = go
+    go = function()
+      if self.sawReplay then return after() end
+      self:replay(after)
+    end
+  end
+  self:banner(text, color, 1.7, go, sub)
+end
+
+-- Which replays are shown without asking: "big" (touchdowns and big plays), "td" or "off".
+function M:replays()
+  return self.C and self.C.replays or "big"
 end
 
 -- Opens the kicking meter for one of the player's kickers. fn gets the meter's result.
 function M:meter(kind, pl, dist, fn)
-  self.showSim = false
-  self.mode = "kick"
+  -- The kick is played on the field: an extra point from the 2, a kickoff from the kicker's own 35.
+  local los = kind == "kickoff" and 45 or (kind == "pat" and 108 or 10 + self.m.yl)
+  self.mode, self.showSim, self.kickView, self.defView = "kick", true, true, false
+  self.kickLos = kind ~= "kickoff" and los or nil
   Kick.open({
     kind = kind, dist = dist, acc = pl.r[10], pow = pl.r[9], level = self.C and self.C.di or 2,
     assist = self.C and self.C.assist, name = D.last(pl), g = self.g, done = fn,
+    los = los, off = self.mine.lu, def = self.theirs.lu, kits = self.kits, diff = self.diff, wind = F.scene.wind,
+  })
+end
+
+-- The opponent's kick on fourth down, shown on the field before its result is announced.
+function M:oppKick(ev)
+  local punt = ev.done == "punt"
+  local pl = punt and self.theirs.lu.P[1] or self.theirs.lu.K[1]
+  self.mode, self.showSim, self.kickView, self.defView = "kick", true, true, true
+  self.kickLos = 110 - ev.from
+  Kick.open({
+    kind = punt and "punt" or "fg", dist = 100 - ev.from + 17, acc = pl.r[10], pow = pl.r[9], name = D.last(pl), g = self.g,
+    title = self.opp.city .. (punt and " PUNTS" or " FOR THREE"),
+    los = 10 + ev.from, off = self.theirs.lu, def = self.mine.lu, kits = self.dkits, diff = self.ddiff, flip = true,
+    wind = F.scene.wind,
+    auto = { good = ev.done == "fg", land = punt and 110 - ev.yl2 or nil, touchback = punt and ev.text:find("TOUCHBACK", 1, true) ~= nil },
+    done = function() self:driveEvent(ev) end,
   })
 end
 
@@ -456,7 +529,7 @@ function M:extraPoint()
   local k = self.mine.lu.K[1]
   local after = function() self:next("opp", "kick") end
   D.add(self.box, k, "xa")
-  self:meter("pat", k, 20, function(res)
+  self:meter("pat", k, 19, function(res)
     if res.good then
       m.me = m.me + 1
       D.add(self.box, k, "xm")
@@ -471,10 +544,13 @@ end
 
 -- The player kicks off: the better the strike, the deeper the other side starts.
 function M:kickOff()
+  self.defView = false
   local k = self.mine.lu.K[1]
   self:meter("kickoff", k, nil, function(res)
     local yl = clamp(round(41 - 21 * res.q - (k.r[9] - 70) * 0.1) + self.g:random(-3, 3), 10, 48)
-    self:banner("KICKOFF", "white", 1.4, function() self:startDrive(yl) end, self.opp.city .. " STARTS ON THE " .. ballOn(self.opp, self.me, yl))
+    -- A kickoff out of bounds is a gift: they start at their own 40.
+    if res.oob then yl = 40 end
+    self:banner(res.oob and "OUT OF BOUNDS" or "KICKOFF", "white", 1.4, function() self:startDrive(yl) end, self.opp.city .. " STARTS ON THE " .. ballOn(self.opp, self.me, yl))
   end)
 end
 
@@ -482,7 +558,7 @@ end
 function M:kickReturn()
   love.math.setRandomSeed(self.g:random(1, 2000000000))
   S.setupReturn({ diff = self.diff, kits = self.kits, off = self.mine.lu, def = self.theirs.lu })
-  self.mode, self.showSim, self.special = "return", true, false
+  self.mode, self.showSim, self.special, self.defView, self.kickView = "return", true, false, false, false
   self.kickT = 1.3
   self.m.run = false
   F.snapTo(72, MID, 0)
@@ -549,13 +625,149 @@ function M:sloppy()
   return clamp(1 + (70 - s / 5) / 50, 0.5, 1.8)
 end
 
+-- The opponent's possession. Each play is run on the field with the computer on offence: the coach picks how
+-- his defence lines up, snaps it and watches. X hands the rest of the drive to the play-by-play model.
 function M:startDrive(yl)
   local m = self.m
   m.run = false
   self.dr = D.new(self.theirs, self.mine, yl, self.box, m.theirs)
-  self.mode, self.showSim = "drive", false
+  self.simDrive = false
   self.driveT, self.driveEnd, self.log, self.shown = 1.2, nil, {}, yl
   self:checkpoint("drive", yl)
+  self:defHuddle()
+end
+
+function M:ctx()
+  local m = self.m
+  return { q = m.q, clock = m.clock, qlen = self.qlen, lead = m.opp - m.me, playoff = self.o.playoff }
+end
+
+-- What the opponent runs: a pass or a run by the drive model's odds, from the goal-line plays when he is a yard
+-- away, otherwise from the rest of the book, to either side.
+local function oppPlay(self)
+  local d = self.dr
+  local pass = self.g:random() < D.passChance(d, self:ctx())
+  local short = d.togo <= 1 or d.yl >= 97
+  local pool = {}
+  for _, p in ipairs(book.plays) do
+    if (p.kind == "pass") == pass and (p.form == "GOAL LINE") == short then pool[#pool + 1] = p end
+  end
+  if #pool == 0 then pool = book.plays end
+  local play = pool[self.g:random(#pool)]
+  if self.g:random(2) == 1 then play = book.mirror(play) end
+  return play
+end
+
+function M:defHuddle()
+  local d = self.dr
+  -- A fourth-down kick or a flag is settled before anybody lines up.
+  local ev = D.before(d, self:ctx(), self.g, self.diff.opp)
+  if ev then return self:driveEvent(ev) end
+  self.oppPlay = oppPlay(self)
+  self.dseed = self.g:random(1, 2000000000)
+  self.dlos = 110 - d.yl
+  self.dgain = d.yl + d.togo < 100 and 110 - (d.yl + d.togo) or nil
+  self.mode, self.showSim, self.special, self.defView, self.sawReplay, self.kickView = "dhuddle", true, false, true, false, false
+  self:defPreview()
+end
+
+-- Lines both sides up for the next play with the call that is lit. The same seed each time, so changing the
+-- call moves the defence and nothing else.
+function M:defPreview()
+  local d = self.dr
+  love.math.setRandomSeed(self.dseed)
+  S.setup(self.oppPlay, 10 + d.yl, {
+    diff = self.ddiff, kits = self.dkits, down = d.down, togo = d.togo, off = self.theirs.lu, def = self.mine.lu,
+    ai = true, flip = true, call = CALLS[self.call],
+  })
+end
+
+function M:defSnap()
+  S.snap()
+  self.mode = "dlive"
+end
+
+function M:simRest()
+  local d = self.dr
+  self.simDrive, self.mode, self.showSim, self.kickView = true, "drive", false, false
+  self.driveT, self.driveEnd, self.log, self.shown = 0.4, nil, {}, d.yl
+  sfx.play("select")
+end
+
+function M:defOver(r)
+  local ev = D.live(self.dr, r)
+  local loss = ev.kind == "sack" and (ev.gain or 0) <= -6
+  ev.big = self:replays() == "big" and (ev.done == "int" or ev.done == "fumble" or ev.done == "safety" or loss)
+  self:driveEvent(ev)
+end
+
+-- Shows what happened on one step of the opponent's drive and moves the match on from it.
+function M:driveEvent(ev)
+  local m, d = self.m, self.dr
+  if ev.kind == "kick" and not ev.shown and not self.simDrive then
+    ev.shown = true
+    return self:oppKick(ev)
+  end
+  local n, yl, sound, color, text, extra = nil, nil, "whistle", "white", nil, nil
+  local sub = ev.text and ev.text:gsub("%. TOUCHDOWN$", ""):gsub("%. FIRST DOWN$", ""):gsub("%. SAFETY$", "") or nil
+  m.clock = max(0, m.clock - ev.time)
+  if ev.kind ~= "flag" and ev.kind ~= "kick" then bump(m.theirs, "plays", 1) end
+  if ev.kind == "flag" or (ev.kind == "kick" and not ev.shown) then self.showSim = false end
+  if ev.done == "td" then
+    local pts, how = D.convert(d, self:ctx(), self.g)
+    m.opp = m.opp + 6 + pts
+    text, color, n, yl, sound, extra = "TOUCHDOWN", "coral", "me", "kick", "lose", how
+  elseif ev.done == "fg" then
+    m.opp = m.opp + 3
+    text, color, n, yl, sound = "FIELD GOAL", "coral", "me", "kick", "lose"
+  elseif ev.defPts == 6 then
+    m.me = m.me + 6 + (self.g:random() < D.patChance(self.mine.u.k) and 1 or 0)
+    text, color, n, yl, sound = ev.done == "int" and "PICK SIX!" or "SCOOP AND SCORE!", "lime", "opp", "kick", "clear"
+  elseif ev.defPts == 2 then
+    m.me = m.me + 2
+    text, color, n, yl, sound = "SAFETY!", "lime", "me", ev.yl2, "clear"
+  elseif ev.done then
+    n, yl = "me", ev.yl2
+    if ev.done == "int" then
+      text, color, sound = "INTERCEPTED!", "lime", "clear"
+    elseif ev.done == "fumble" then
+      text, color, sound = "FUMBLE!", "lime", "clear"
+    elseif ev.done == "downs" then
+      text, color, sound = "STOPPED ON DOWNS", "lime", "clear"
+    elseif ev.done == "missfg" then
+      text, color, sound = "NO GOOD", "lime", "clear"
+    else
+      text = "PUNT"
+    end
+  elseif ev.kind == "flag" then
+    text, color = "FLAG", "sun"
+  elseif ev.kind == "sack" then
+    text, color, sound = "SACK!", "lime", "select"
+  elseif ev.kind == "inc" then
+    text = "INCOMPLETE"
+  elseif ev.text and ev.text:find("FIRST DOWN", 1, true) then
+    text, color, sound = "FIRST DOWN", "coral", "card"
+  else
+    text = gainText(ev.gain or 0)
+  end
+  sfx.play(sound)
+  local go = function()
+    if n then return self:next(n, yl) end
+    self:next("drive")
+  end
+  if extra then
+    -- The try after the touchdown is rolled and gets a line of its own.
+    local after = go
+    go = function() self:banner("AFTER THE SCORE", "coral", 1.4, after, extra) end
+  end
+  if ev.big then
+    local after = go
+    go = function()
+      if self.sawReplay then return after() end
+      self:replay(after)
+    end
+  end
+  self:banner(text, color, 1.7, go, sub)
 end
 
 function M:driveStep(quiet)
@@ -606,10 +818,34 @@ function M:stickNav()
   end
 end
 
+-- The close camera comes in while somebody is running with the ball, and for every replay.
+function M:camera()
+  local mode = self.mode
+  -- A replay sets its own zoom frame by frame: it closes in on a pass as the ball flies.
+  if mode == "replay" then return F.setZoom(S.replayZoom(), true) end
+  local live = mode == "live" or mode == "return" or mode == "dlive" or (mode == "after" and self.showSim)
+  F.setZoom(self.close and live and S.running() and F.CLOSE or 1)
+end
+
+function M:flipCamera()
+  self.close = not self.close
+  if self.C then self.C.cam = self.close and "close" or "wide" end
+  fx.popup(self.close and "RUN CAMERA: CLOSE" or "RUN CAMERA: WIDE", retro.W / 2, F.TOP + 34, "white")
+  sfx.play("move")
+end
+
 function M:update(dt)
   local mode = self.mode
-  if mode == "huddle" or mode == "pat" or mode == "drive" then self:stickNav() end
+  if mode == "huddle" or mode == "pat" or mode == "drive" or mode == "dhuddle" then self:stickNav() end
   if mode == "final" then return end
+  self:camera()
+  if mode == "dhuddle" or mode == "dlive" then
+    S.update(dt)
+    local x, y, lead = S.focus()
+    F.follow(dt, x, y, lead, mode == "dhuddle" and 4 or 6)
+    if mode == "dlive" and S.phase == "done" then self:defOver(S.result) end
+    return
+  end
 
   if mode == "huddle" or mode == "presnap" then
     S.update(dt)
@@ -715,7 +951,20 @@ function M:action(a)
     elseif a == "select" then
       self:timeout()
     end
+  elseif mode == "dhuddle" then
+    if a == "up" or a == "down" or a == "left" or a == "right" then
+      self.call = wrap(self.call + ((a == "up" or a == "left") and -1 or 1), #D.calls)
+      sfx.play("move")
+      self:defPreview()
+    elseif a == "a" then
+      self:defSnap()
+    elseif a == "x" then
+      self:simRest()
+    end
+  elseif mode == "dlive" then
+    if a == "select" then self:flipCamera() end
   elseif mode == "live" or mode == "return" then
+    if a == "select" then return self:flipCamera() end
     S.action(a)
   elseif mode == "replay" then
     if a == "a" or a == "b" then S.stopReplay() end
@@ -725,6 +974,7 @@ function M:action(a)
     elseif a == "y" and self.showSim and S.canReplay() then
       -- Look at it again, then carry on from the same call.
       local msg, wait, fn = self.msg, self.wait, self.fn
+      self.sawReplay = true
       self:replay(function() self.mode, self.msg, self.wait, self.fn = "after", msg, max(wait, 0.7), fn end)
     end
   elseif mode == "pat" then
@@ -772,7 +1022,7 @@ end
 
 local function drawHud(self)
   local m = self.m
-  local mine = self.mode ~= "drive"
+  local mine = self.mode ~= "drive" and not self.defView
   local now = love.timer.getTime()
   if m.me ~= hud.me then hud.me, hud.tMe = m.me, now end
   if m.opp ~= hud.opp then hud.opp, hud.tOpp = m.opp, now end
@@ -796,7 +1046,7 @@ local function drawHud(self)
   local line
   if m.conv then
     line = "TWO-POINT TRY"
-  elseif self.mode == "drive" then
+  elseif self.mode == "drive" or self.defView then
     local d = self.dr
     if d.yl < 100 and d.down <= 4 then
       line = DOWNS[d.down] .. " & " .. (d.yl + d.togo >= 100 and "GOAL" or d.togo) .. "  " .. ballOn(self.opp, self.me, d.yl)
@@ -821,7 +1071,7 @@ local function drawFooter(self)
     hints = { { "A", "HIKE" }, { "B", "HUDDLE" }, { "Y", "ROUTES" } }
   elseif mode == "return" then
     if S.carrier then
-      hints = { { "A", "STIFF" }, { "B", "SPIN" }, { "X", "JUKE" }, { "Y", "DIVE" }, { "R2", "SPRINT" } }
+      hints = { { "A", "STIFF" }, { "B", "SPIN" }, { "X", "JUKE" }, { "Y", "DIVE" }, { "R2", "RUN" }, { "SEL", "CAM" } }
     elseif S.ball.state == "loose" then
       hints = { { "D-PAD", "GET ON THE BALL" } }
     else
@@ -829,13 +1079,21 @@ local function drawFooter(self)
     end
   elseif mode == "replay" then
     hints = { { "A", "SKIP" } }
+  elseif mode == "dhuddle" then
+    hints = { { "A", "SNAP" }, { "D-PAD", "CALL" }, { "X", "SIM DRIVE" } }
+  elseif mode == "dlive" then
+    hints = { { "SEL", "CAMERA" } }
   elseif mode == "live" then
     if S.ball.state == "loose" then
       hints = { { "D-PAD", "GET ON THE BALL" } }
+    elseif S.passing() == "air" then
+      hints = { { "A", "CATCH AS THE RING CLOSES" } }
+    elseif S.passing() == "wind" then
+      hints = { { "D-PAD", "LEAD HIM" }, { "L2", "LOB" }, { "LET GO", "THROW" } }
     elseif S.carrier == S.qb and not S.scramble and S.play.kind == "pass" then
-      hints = { { "A-L", "THROW" }, { "L2", "LOB" }, { "R", "AWAY" } }
+      hints = { { "A-L", "HOLD TO THROW" }, { "R2", "PUMP" }, { "R", "AWAY" } }
     elseif S.carrier and S.carrier.team == "off" and (S.handed or S.downfield) then
-      hints = { { "A", "STIFF" }, { "B", "SPIN" }, { "X", "JUKE" }, { "Y", "DIVE" }, { "R2", "SPRINT" } }
+      hints = { { "A", "STIFF" }, { "B", "SPIN" }, { "X", "JUKE" }, { "Y", "DIVE" }, { "R2", "RUN" }, { "SEL", "CAM" } }
       retro.rect(retro.W / 2 - 40, F.TOP + F.VIEW + 3, 80, 2, "steel")
       retro.rect(retro.W / 2 - 40, F.TOP + F.VIEW + 3, 80 * max(0, S.stamina) / 3, 2, "lime")
     end
@@ -898,11 +1156,39 @@ local function drawHuddle(self)
     note = "Kick it away and play defence."
   else
     local dist = 100 - m.yl + 17
+    local mph = Kick.windSpeed(F.scene.wind)
     note = dist .. " yard try. About " .. round(D.kickChance(dist, self.mine.u.k) * 100) .. " in 100 go through."
+    if mph >= 6 then note = note .. " Wind " .. mph .. "." end
   end
   for i, line in ipairs(retro.wrap(note, w - 14)) do
     retro.text(line, x + 7, y + 73 + (i - 1) * 9, { c = "cream" })
   end
+end
+
+-- The defensive call sheet, on the side of the screen behind the offence so the coach's own men stay in view.
+local function drawDefHuddle(self)
+  local w, y = 128, 30
+  local age = love.timer.getTime() - hud.at
+  local x = retro.W - 6 - w + floor(150 * math.exp(-age * 15))
+  skin.panel(x, y, w, 116)
+  skin.plate(x + 3, y + 4, w - 10, 12, skin.colors[1])
+  retro.text("YOUR DEFENCE", x + w / 2, y + 6, { align = "center", c = "white", shadow = true })
+  local want = y + 20 + (self.call - 1) * 10
+  hud.dbar = hud.dbar or juice.spring(want, 420, 30)
+  hud.dbar.target = want
+  hud.dbar:update(min(love.timer.getDelta(), 1 / 20))
+  skin.plate(x + 3, hud.dbar.x - 2, w - 12, 10, skin.colors[1])
+  skin.plate(x + 3, hud.dbar.x - 2, 2, 10, skin.colors[2])
+  for i, name in ipairs(D.calls) do
+    local ry = y + 20 + (i - 1) * 10
+    local on = i == self.call
+    if on then retro.text(">", x + 8, ry, { c = "sun" }) end
+    retro.text(name, x + 15, ry, { c = on and "white" or "silver" })
+  end
+  for i, line in ipairs(retro.wrap(CALL_NOTES[self.call], w - 14)) do
+    retro.text(line, x + 7, y + 63 + (i - 1) * 9, { c = "cream" })
+  end
+  retro.text("THEY SHOW " .. self.oppPlay.form, x + 7, y + 103, { c = "sun" })
 end
 
 local function drawPat(self)
@@ -981,12 +1267,18 @@ end
 function M:draw()
   local mode, m = self.mode, self.m
   if mode ~= hud.mode then hud.mode, hud.at = mode, love.timer.getTime() end
-  if mode == "drive" then
+  if self.kickView and self.showSim then
+    F.draw(self.me, self.opp, self.kickLos)
+    S.draw(false)
+  elseif mode == "drive" then
     local gain = 110 - (self.dr.yl + self.dr.togo)
     F.draw(self.me, self.opp, 110 - self.shown, gain > 10 and gain or nil)
     drawDrive(self)
   elseif self.showSim and S.play.kind == "return" then
     F.draw(self.me, self.opp)
+    S.draw(false)
+  elseif self.showSim and self.defView then
+    F.draw(self.me, self.opp, self.dlos, self.dgain)
     S.draw(false)
   elseif self.showSim then
     local los = self:los()
@@ -998,6 +1290,8 @@ function M:draw()
   F.drawWeather()
   if mode == "huddle" then
     drawHuddle(self)
+  elseif mode == "dhuddle" then
+    drawDefHuddle(self)
   elseif mode == "pat" then
     drawPat(self)
   elseif mode == "after" then
@@ -1013,6 +1307,16 @@ function M:draw()
   end
   drawHud(self)
   drawFooter(self)
+end
+
+-- The tune for this moment of a match: the drumline and the organ take the first three quarters in turn, the
+-- fourth and overtime get the hurry-up, and a win is played off the field.
+function M.tune()
+  local m = M.m
+  if not m then return "drumline" end
+  if M.mode == "final" then return m.me > m.opp and "victory" or "frontoffice" end
+  if m.q >= 4 then return "twominute" end
+  return m.q % 2 == 1 and "drumline" or "organ"
 end
 
 -- True while the sticks steer a player instead of a menu.

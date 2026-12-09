@@ -133,6 +133,185 @@ end
 -- Returns { text, time, gain, kind, done, yl2, pts, defPts, from }.
 -- done is nil while the drive goes on, else "td", "fg", "missfg", "punt", "downs", "int", "fumble" or "safety".
 -- yl2 is where the other team takes over, measured from its own goal line.
+-- Fourth down: punt, kick at goal or go for it. Returns the kick's event, or nil when the offence goes for it
+-- (and on any other down).
+local function fourth(d, ctx, g, edge, ev)
+  if d.down ~= 4 then return nil end
+  local off = d.off
+  local ou = off.u
+  local late = ctx.q >= 4 and ctx.clock < ctx.qlen * 0.4
+  local dist = 100 - d.yl + 17
+  local range = 33 + ou.kpow * 0.25
+  local behind = ctx.lead < 0 and late
+  local go = (d.togo <= 1 and d.yl >= 55) or (d.togo <= 3 and d.yl >= 62 and dist > range)
+  if behind and (ctx.lead < -3 or dist > range) and (d.yl > 35 or ctx.clock < ctx.qlen * 0.15) then go = true end
+  if behind and ctx.lead >= -3 and dist <= range then go = false end
+  if go then return nil end
+  ev.time, ev.kind = TIME.kick, "kick"
+  local k = off.lu.K[1]
+  if dist <= range then
+    add(d.box, k, "fa")
+    if g:random() < D.kickChance(dist, ou.k) + edge then
+      add(d.box, k, "fm")
+      ev.done, ev.pts, ev.text = "fg", 3, last(k) .. " " .. dist .. " YARD FIELD GOAL IS GOOD"
+    else
+      ev.done, ev.text, ev.yl2 = "missfg", last(k) .. " MISSES FROM " .. dist, max(20, 100 - (d.yl - 7))
+    end
+  else
+    local net
+    ev.done = "punt"
+    ev.yl2, ev.text, net = D.punt(d.yl, g, ou.p)
+    add(d.box, off.lu.P[1], "pn")
+    add(d.box, off.lu.P[1], "pd", net)
+  end
+  return ev
+end
+
+-- Flags: a few plays in a hundred are wiped out or helped along. Returns the flag's event or nil.
+local function flagged(d, g, ev)
+  local flag = g:random()
+  if flag < 0.014 then
+    local n = min(10, floor(d.yl / 2))
+    d.yl, d.togo = d.yl - n, d.togo + n
+    ev.text, ev.time, ev.kind, ev.gain = "HOLDING ON THE OFFENCE. " .. n .. " YARDS", 0, "flag", -n
+    return ev
+  elseif flag < 0.028 then
+    local n = min(5, floor((100 - d.yl) / 2))
+    d.yl = d.yl + n
+    ev.text, ev.time, ev.kind, ev.gain = "OFFSIDE ON THE DEFENCE. " .. n .. " YARDS", 0, "flag", n
+    if n >= d.togo then d.down, d.togo = 1, min(10, 100 - d.yl) else d.togo = d.togo - n end
+    return ev
+  end
+end
+
+-- How likely the offence is to throw on this down.
+function D.passChance(d, ctx)
+  local late = ctx.q >= 4 and ctx.clock < ctx.qlen * 0.4
+  local passP = 0.56
+  if d.togo >= 7 then passP = 0.68 elseif d.togo <= 2 then passP = 0.36 end
+  if d.down == 3 and d.togo >= 4 then passP = 0.8 end
+  if late and ctx.lead < 0 then passP = 0.86 elseif late and ctx.lead > 0 then passP = passP - 0.25 end
+  return passP + (d.off.u.pass - d.off.u.run) * 0.004
+end
+
+-- Moves the chains after a gain: safety, touchdown, first down or the next down.
+local function settle(d, ev, gain)
+  if d.yl + gain <= 0 then
+    ev.gain, ev.done, ev.defPts, ev.yl2 = -d.yl, "safety", 2, 40
+    ev.text = ev.text .. ". SAFETY"
+    d.yl = 0
+    return ev
+  end
+  if d.yl + gain >= 100 then
+    ev.gain, ev.done, ev.pts = 100 - d.yl, "td", 6
+    ev.text = ev.text .. ". TOUCHDOWN"
+    d.yl = 100
+    return ev
+  end
+  d.yl = d.yl + gain
+  ev.gain = gain
+  if gain >= d.togo then
+    d.down, d.togo = 1, min(10, 100 - d.yl)
+    bump(d, "fd", 1)
+    ev.text = ev.text .. ". FIRST DOWN"
+  else
+    d.down, d.togo = d.down + 1, d.togo - gain
+    if d.down > 4 then
+      ev.done, ev.yl2 = "downs", 100 - d.yl
+      ev.text = ev.text .. ". TURNOVER ON DOWNS"
+    end
+  end
+  return ev
+end
+
+-- When the opponent's plays are run on the field, this settles what the field does not show before each one:
+-- a fourth-down kick or a flag. Returns that event, or nil when a play should be run.
+function D.before(d, ctx, g, edge)
+  local ev = { time = TIME.run, gain = 0, from = d.yl }
+  local out = fourth(d, ctx, g, edge or 0, ev) or flagged(d, g, ev)
+  if out then d.plays = d.plays + 1 end
+  return out
+end
+
+-- Books a play that was run on the field: r is its result from gridiron.sim (kind, spot in field yards from
+-- the offence's own goal line plus 10, and who threw, caught, carried, tackled or took it away).
+function D.live(d, r)
+  local off = d.off
+  local ev = { time = TIME.run, gain = 0, from = d.yl }
+  d.plays = d.plays + 1
+  local qb = r.passer or off.lu.QB[1]
+  local gain = max(0, min(100, floor(r.spot - 10 + 0.5))) - d.yl
+  local back = max(1, min(99, floor(110 - r.spot + 0.5)))
+  if r.kind == "int" then
+    add(d.box, qb, "pa")
+    add(d.box, qb, "pi")
+    add(d.box, r.intBy, "it")
+    bump(d, "to", 1)
+    ev.done, ev.time, ev.kind = "int", TIME.oob, "int"
+    local who = r.intBy and last(r.intBy) or "THE DEFENCE"
+    if r.defTD then
+      ev.defPts, ev.yl2, ev.text = 6, 25, who .. " PICKS IT OFF AND SCORES!"
+    else
+      ev.yl2, ev.text = r.touchback and 20 or back, "INTERCEPTED BY " .. who .. "!"
+    end
+    return ev
+  end
+  if r.kind == "incomplete" then
+    add(d.box, qb, "pa")
+    ev.text, ev.time, ev.kind = last(qb) .. " THROWS INCOMPLETE", TIME.incomplete, "inc"
+    if r.note then ev.text = ev.text .. ". " .. r.note end
+    return settle(d, ev, 0)
+  end
+  if r.kind == "fumble" and r.lost then
+    add(d.box, r.carrier, "fl")
+    bump(d, "to", 1)
+    ev.done, ev.kind = "fumble", "fumble"
+    ev.text = (r.carrier and last(r.carrier) or "THE BALL CARRIER") .. " FUMBLES! " .. (r.recover and last(r.recover) .. " HAS IT" or "THE DEFENCE HAS IT")
+    if r.defTD then ev.defPts, ev.yl2 = 6, 25 else ev.yl2 = back end
+    return ev
+  end
+  if r.kind == "td" then gain = 100 - d.yl elseif r.kind == "safety" then gain = -d.yl end
+  if r.sack then
+    ev.time, ev.kind = TIME.sack, "sack"
+    ev.text = last(qb) .. " SACKED" .. (r.tackler and " BY " .. last(r.tackler) or "") .. ". LOSS OF " .. -gain
+    add(d.box, r.tackler, "sk")
+    add(d.box, r.tackler, "tk")
+    bump(d, "pyd", gain)
+    return settle(d, ev, gain)
+  end
+  if r.passer and r.caught then
+    local rec = r.target
+    ev.kind, ev.time = "pass", r.kind == "oob" and TIME.oob or TIME.complete
+    ev.text = last(qb) .. " TO " .. last(rec) .. " FOR " .. yards(gain)
+    add(d.box, qb, "pa")
+    add(d.box, qb, "pc")
+    add(d.box, qb, "py", gain)
+    add(d.box, rec, "rc")
+    add(d.box, rec, "cy", gain)
+    bump(d, "pyd", gain)
+    if r.kind == "td" then
+      add(d.box, qb, "pt")
+      add(d.box, rec, "ct")
+    end
+  else
+    local rb = r.carrier or qb
+    ev.kind, ev.time = "run", r.kind == "oob" and TIME.oob or TIME.run
+    if gain > 0 then
+      ev.text = last(rb) .. " RUNS FOR " .. yards(gain)
+    elseif gain == 0 then
+      ev.text = last(rb) .. " STUFFED FOR NO GAIN"
+    else
+      ev.text = last(rb) .. " STOPPED. LOSS OF " .. -gain
+    end
+    add(d.box, rb, "ra")
+    add(d.box, rb, "ry", gain)
+    bump(d, "ryd", gain)
+    if r.kind == "td" then add(d.box, rb, "rt") end
+  end
+  add(d.box, r.tackler, "tk")
+  return settle(d, ev, gain)
+end
+
 function D.step(d, ctx, g, call, edge)
   edge = edge or 0
   local off, def = d.off, d.def
@@ -153,59 +332,15 @@ function D.step(d, ctx, g, call, edge)
   end
   local c = CALL[call]
 
-  if d.down == 4 then
-    local dist = 100 - d.yl + 17
-    local range = 33 + ou.kpow * 0.25
-    local behind = ctx.lead < 0 and late
-    local go = (d.togo <= 1 and d.yl >= 55) or (d.togo <= 3 and d.yl >= 62 and dist > range)
-    if behind and (ctx.lead < -3 or dist > range) and (d.yl > 35 or ctx.clock < ctx.qlen * 0.15) then go = true end
-    if behind and ctx.lead >= -3 and dist <= range then go = false end
-    if not go then
-      ev.time, ev.kind = TIME.kick, "kick"
-      local k = off.lu.K[1]
-      if dist <= range then
-        add(d.box, k, "fa")
-        if g:random() < D.kickChance(dist, ou.k) + edge then
-          add(d.box, k, "fm")
-          ev.done, ev.pts, ev.text = "fg", 3, last(k) .. " " .. dist .. " YARD FIELD GOAL IS GOOD"
-        else
-          ev.done, ev.text, ev.yl2 = "missfg", last(k) .. " MISSES FROM " .. dist, max(20, 100 - (d.yl - 7))
-        end
-      else
-        local net
-        ev.done = "punt"
-        ev.yl2, ev.text, net = D.punt(d.yl, g, ou.p)
-        add(d.box, off.lu.P[1], "pn")
-        add(d.box, off.lu.P[1], "pd", net)
-      end
-      return ev
-    end
-  end
+  local kick = fourth(d, ctx, g, edge, ev)
+  if kick then return kick end
 
-  local passP = 0.56
-  if d.togo >= 7 then passP = 0.68 elseif d.togo <= 2 then passP = 0.36 end
-  if d.down == 3 and d.togo >= 4 then passP = 0.8 end
-  if late and ctx.lead < 0 then passP = 0.86 elseif late and ctx.lead > 0 then passP = passP - 0.25 end
-  passP = passP + (ou.pass - ou.run) * 0.004
-
+  local passP = D.passChance(d, ctx)
   local dp, dr = (ou.pass - du.pdef) / 10, (ou.run - du.rdef) / 10
   local qb = off.lu.QB[1]
   local gain = 0
 
-  -- Flags: a few plays in a hundred are wiped out or helped along.
-  local flag = g:random()
-  if flag < 0.014 then
-    local n = min(10, floor(d.yl / 2))
-    d.yl, d.togo = d.yl - n, d.togo + n
-    ev.text, ev.time, ev.kind, ev.gain = "HOLDING ON THE OFFENCE. " .. n .. " YARDS", 0, "flag", -n
-    return ev
-  elseif flag < 0.028 then
-    local n = min(5, floor((100 - d.yl) / 2))
-    d.yl = d.yl + n
-    ev.text, ev.time, ev.kind, ev.gain = "OFFSIDE ON THE DEFENCE. " .. n .. " YARDS", 0, "flag", n
-    if n >= d.togo then d.down, d.togo = 1, min(10, 100 - d.yl) else d.togo = d.togo - n end
-    return ev
-  end
+  if flagged(d, g, ev) then return ev end
 
   if g:random() < passP then
     ev.kind = "pass"
@@ -292,33 +427,7 @@ function D.step(d, ctx, g, call, edge)
     end
     if d.yl + gain >= 100 then add(d.box, rb, "rt") end
   end
-
-  if d.yl + gain <= 0 then
-    ev.gain, ev.done, ev.defPts, ev.yl2 = -d.yl, "safety", 2, 40
-    ev.text = ev.text .. ". SAFETY"
-    d.yl = 0
-    return ev
-  end
-  if d.yl + gain >= 100 then
-    ev.gain, ev.done, ev.pts = 100 - d.yl, "td", 6
-    ev.text = ev.text .. ". TOUCHDOWN"
-    d.yl = 100
-    return ev
-  end
-  d.yl = d.yl + gain
-  ev.gain = gain
-  if gain >= d.togo then
-    d.down, d.togo = 1, min(10, 100 - d.yl)
-    bump(d, "fd", 1)
-    ev.text = ev.text .. ". FIRST DOWN"
-  else
-    d.down, d.togo = d.down + 1, d.togo - gain
-    if d.down > 4 then
-      ev.done, ev.yl2 = "downs", 100 - d.yl
-      ev.text = ev.text .. ". TURNOVER ON DOWNS"
-    end
-  end
-  return ev
+  return settle(d, ev, gain)
 end
 
 -- The try after a touchdown. lead is the scoring team's lead before the touchdown. Returns points and text.

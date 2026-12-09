@@ -4,6 +4,7 @@ local F = require("gridiron.field")
 local S = require("gridiron.sim")
 local T = require("gridiron.teams")
 local K = require("gridiron.career")
+local sfx = require("lib.sfx")
 local M = require("gridiron.match")
 local O = require("gridiron.office")
 local gui = require("gridiron.gui")
@@ -13,14 +14,14 @@ local gui = require("gridiron.gui")
 local G = {
   title = "GRIDIRON DYNASTY",
   subtitle = "COACH. OWNER. DYNASTY.",
-  music = "kickoff",
+  music = "fightsong",
   skin = "gridiron.skin",
   analog = true,
   help = {
-    "You are coach, general manager and owner. You play the offence; the defence plays its own drives while you pick how it lines up.",
-    "Passing: press a receiver's button to throw. Tap for a touch pass, hold for a bullet, hold L2 for a lob. R throws it away.",
-    "Running: A stiff arm, B spin, X juke, Y dive, R2 sprint. On fourth down the Special page has the punt and the field goal.",
-    "Kicking: one press stops the marker, in the green for goals and at the top for punts and kickoffs. Y on a result shows the play again.",
+    "You are coach, general manager and owner. You play the offence. On defence you pick a call for each play (balanced, blitz, run stop or deep), press A to snap and watch it; X simulates the rest of the drive.",
+    "Passing: hold a receiver's button to wind up, longer for more zip. D-pad leads him, L2 lobs, R2 pump fakes, R throws away. Press A as the ring closes to catch.",
+    "Running: A stiff arm, B spin, X juke, Y dive, R2 sprint, Select camera. Fourth down: the Special page has the punt and field goal.",
+    "Kicking: the D-pad aims against the wind, A starts the meter, A sets the power, A again strikes it: the middle of the green is a clean kick. Big plays are replayed; Y on a result replays it.",
   },
 }
 
@@ -70,9 +71,24 @@ function G:stickNav(dt)
   end
 end
 
+-- The band changes its tune with the place: the fight song on the title, an easy one in the office, and the
+-- match's own by quarter. The app plays self.music, so it is kept current for when music is switched back on.
+function G:tune()
+  local track = "fightsong"
+  for _, s in ipairs(gui.stack) do
+    if s == M then track = M.tune() break end
+    track = "frontoffice"
+  end
+  if self.music ~= track then
+    self.music = track
+    sfx.retune(track)
+  end
+end
+
 function G:update(dt)
   if gui.top() ~= M then self:stickNav(dt) end
   gui.update(dt)
+  self:tune()
 end
 
 function G:action(a)
@@ -88,6 +104,7 @@ function G:draw()
 end
 
 function G:drawTitle()
+  F.setZoom(1, true)
   F.snapTo(60 + math.sin(love.timer.getTime() * 0.15) * 34, F.MID, 0)
   F.draw(T[1], T[17])
   ui.dim(0.4)

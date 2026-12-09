@@ -11,6 +11,13 @@ local function osc(wave, p, duty)
   if wave == "square" then return p < (duty or 0.5) and 1 or -1 end
   if wave == "tri" then return 1 - 4 * math.abs(p - 0.5) end
   if wave == "saw" then return 2 * p - 1 end
+  -- A horn section: a saw's edge on a square's body.
+  if wave == "brass" then return (2 * p - 1) * 0.55 + (p < 0.5 and 0.45 or -0.45) end
+  -- A pipe organ: a tone with its octave and the octave above that.
+  if wave == "organ" then
+    local a = p * 2 * math.pi
+    return (math.sin(a) + 0.5 * math.sin(2 * a) + 0.3 * math.sin(4 * a)) * 0.6
+  end
   error("Unknown wave " .. wave)
 end
 
@@ -70,6 +77,8 @@ local PRESETS = {
 }
 
 -- Each token is an eighth note: a note like C5 or F#3, "-" holds the previous note, "." is a rest.
+-- A track may also have harm (a second line under the lead), drums (one token an eighth, each letter a hit:
+-- K kick, S snare, R two quick snares, T tom, H hat), wave (the lead's and harm's wave) and vol (their volume).
 local TRACKS = {
   orchard = {
     bpm = 116, hats = true,
@@ -107,6 +116,162 @@ local TRACKS = {
     bass = "A2 . E3 . A2 . E3 . E2 . B2 . E2 . G#2 . A2 . E3 . A2 . C3 . E2 . B2 . E2 . E2 . "
       .. "D2 . A2 . D2 . F2 . A2 . E3 . A2 . C3 . E2 . B2 . E2 . G#2 . A2 . E3 . A2 - - .",
   },
+  -- Crown & Country, Classical: a lyre tune in the Dorian mode.
+  agora = {
+    bpm = 92,
+    lead = "D5 - F5 - A5 - G5 F5 E5 - G5 - C5 - - - D5 - F5 - A5 - C6 - B5 - A5 - G5 - - - "
+      .. "A5 - G5 F5 E5 - D5 - F5 - E5 - C5 - - - D5 - E5 F5 G5 - E5 - D5 - - - - - . .",
+    bass = "D3 . A3 . D3 . A3 . C3 . G3 . C3 . G3 . D3 . A3 . D3 . A3 . G2 . D3 . G2 . D3 . "
+      .. "F2 . C3 . F2 . C3 . C3 . G3 . C3 . G3 . D3 . A3 . C3 . G3 . D3 . A2 . D3 - - .",
+  },
+  -- Crown & Country, Medieval: a slow chant over a drone.
+  abbey = {
+    bpm = 80,
+    lead = "A4 - - B4 C5 - B4 A4 G4 - - A4 E4 - - - A4 - - C5 D5 - E5 D5 C5 - B4 - A4 - - - "
+      .. "E5 - - D5 C5 - D5 E5 G5 - - E5 D5 - - - C5 - B4 A4 G4 - B4 - A4 - - - - - . .",
+    bass = "A2 - - - E3 - - - A2 - - - E3 - - - A2 - - - E3 - - - F2 - - - C3 - - - "
+      .. "C3 - - - G3 - - - G2 - - - D3 - - - F2 - - - E2 - - - A2 - - - - - - -",
+  },
+  -- Crown & Country, Renaissance: a court dance.
+  court = {
+    bpm = 104, hats = true,
+    lead = "G5 - B5 - D6 - B5 - C6 - A5 - B5 - - - A5 - C6 - B5 - G5 - A5 - F#5 - D5 - - - "
+      .. "G5 - B5 - D6 - G6 - E6 - C6 - D6 - - - B5 - A5 G5 A5 - F#5 - G5 - - - - - . .",
+    bass = "G2 . D3 . G2 . D3 . C3 . G3 . G2 . D3 . D3 . A3 . G2 . D3 . D3 . A3 . D3 . A2 . "
+      .. "G2 . D3 . G2 . B2 . C3 . G3 . D3 . A3 . G2 . D3 . D3 . A2 . G2 . D3 . G2 - - .",
+  },
+  -- Crown & Country, Industrial: hammers and engines.
+  foundry = {
+    bpm = 112, hats = true,
+    lead = "D5 D5 F5 D5 A5 - F5 - E5 E5 G5 E5 C5 - - - D5 D5 F5 A5 D6 - C6 A5 G5 - F5 - E5 - - - "
+      .. "F5 F5 A5 F5 C6 - A5 - G5 G5 A#5 G5 D5 - - - A5 - G5 F5 E5 - C#5 - D5 - - - - - . .",
+    bass = "D2 D3 D2 D3 D2 D3 D2 D3 C3 C2 C3 C2 C3 C2 C3 C2 D2 D3 D2 D3 D2 D3 D2 D3 A#2 A#3 A#2 A#3 A2 A3 A2 A3 "
+      .. "F2 F3 F2 F3 F2 F3 F2 F3 G2 G3 G2 G3 G2 G3 G2 G3 A2 A3 A2 A3 A2 A3 A2 C#3 D3 D2 D3 D2 D3 - - .",
+  },
+  -- Crown & Country, Modern: a light step over a walking bass.
+  avenue = {
+    bpm = 120, hats = true,
+    lead = "E5 - G5 . B5 - A5 G5 . E5 - D5 E5 - - . F5 - A5 . C6 - B5 A5 . G5 - E5 D5 - - . "
+      .. "E5 - G5 . B5 - D6 C6 . A5 - G5 A5 - - . G5 - F5 E5 D5 - E5 . C5 - - - - - . .",
+    bass = "C3 . E3 . G3 . A3 . G3 . E3 . C3 . G2 . F2 . A2 . C3 . D3 . G2 . B2 . D3 . G2 . "
+      .. "A2 . C3 . E3 . G3 . F2 . A2 . C3 . D3 . G2 . B2 . D3 . G2 . C3 . G2 . C3 - - .",
+  },
+  -- Gridiron Dynasty, title: the fight song with the whole band, then its trio.
+  fightsong = {
+    bpm = 132, wave = "brass", vol = 0.06,
+    lead = "G4 - B4 D5 G5 - D5 - E5 - D5 B4 D5 - - . C5 - E5 G5 C6 - B5 A5 B5 - A5 G5 A5 - - . "
+      .. "G4 - B4 D5 G5 - D5 - E5 - F#5 G5 A5 - - . B5 - A5 G5 E5 - F#5 - G5 - - - - - . . "
+      .. "E5 - - E5 G5 - E5 - C5 - - - D5 - E5 - F5 - - F5 A5 - F5 - D5 - - - - - G4 - "
+      .. "E5 - - E5 G5 - C6 - B5 - A5 - G5 - E5 - D5 - E5 F#5 G5 - A5 B5 A5 - F#5 - D5 - . .",
+    harm = "D4 - G4 B4 D5 - B4 - C5 - B4 G4 B4 - - . G4 - C5 E5 G5 - G5 E5 G5 - F#5 D5 F#5 - - . "
+      .. "D4 - G4 B4 D5 - B4 - C5 - D5 E5 F#5 - - . G5 - F#5 E5 C5 - D5 - B4 - - - - - . . "
+      .. "C5 - - C5 E5 - C5 - G4 - - - B4 - C5 - C5 - - C5 F5 - C5 - B4 - - - - - . . "
+      .. "C5 - - C5 E5 - G5 - G5 - F5 - E5 - C5 - A4 - C5 D5 D5 - F#5 G5 F#5 - D5 - A4 - . .",
+    bass = "G2 . D3 . G2 . D3 . C3 . G2 . G2 . D3 . C3 . G3 . C3 . G3 . D3 . A2 . D3 . D3 . "
+      .. "G2 . D3 . G2 . D3 . C3 . G2 . D3 . D3 . E3 . B2 . C3 . D3 . G2 . D3 . G2 - - . "
+      .. "C3 . G3 . C3 . G3 . C3 . G3 . C3 . G3 . F2 . C3 . F2 . C3 . G2 . D3 . G2 . D3 . "
+      .. "C3 . G3 . C3 . G3 . G2 . D3 . C3 . G2 . D3 . A2 . D3 . A2 . D3 . A2 . D3 - - .",
+    drums = "K . S . K K S . K . S S K . S R K . S . K K S . K . S S K . S R "
+      .. "K . S . K K S . K . S S K . S R K . S . K K S . K S S S K . R R "
+      .. "K . S . K . S . K . S . K . S . K . S . K . S . K . S . K . S R "
+      .. "K . S . K . S . K . S . K . S . K . S S K S S S K S R R S S R R",
+  },
+  -- Gridiron Dynasty, on the field: the drumline's cadence with low brass answering it.
+  drumline = {
+    bpm = 124, wave = "brass", vol = 0.055,
+    lead = ". . . . . . . . . . . . . . D4 D4 G4 - . G4 B4 - A4 G4 A4 - - . . . D4 D4 "
+      .. "G4 - . G4 B4 - D5 B4 A4 - - - . . . . B4 - . B4 D5 - E5 D5 B4 - A4 - G4 - - . "
+      .. "D5 . . . D5 . . . . . B4 . . . . . E5 . . . E5 . . . . . D5 . B4 . A4 . "
+      .. "G4 - . G4 B4 - D5 E5 F#5 - E5 - D5 - - . E5 - D5 B4 A4 - B4 - G4 - - - - - . .",
+    harm = ". . . . . . . . . . . . . . . . E4 - . E4 G4 - F#4 E4 . . . . . . . . "
+      .. "E4 - . E4 G4 - B4 G4 . . . . . . . . G4 - . G4 B4 - C5 B4 G4 - F#4 - D4 - - . "
+      .. ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . "
+      .. "E4 - . E4 G4 - B4 C5 D5 - C5 - B4 - - . C5 - B4 G4 F#4 - G4 - D4 - - - - - . .",
+    bass = "G2 . D3 . G2 . D3 . G2 . D3 . G2 . D3 . G2 . D3 . G2 . D3 . D3 . A2 . D3 . A2 . "
+      .. "G2 . D3 . G2 . D3 . D3 . A2 . D3 . A2 . E2 . B2 . E2 . B2 . C3 . G2 . G2 . D3 . "
+      .. "C3 . G2 . C3 . G2 . G2 . D3 . G2 . D3 . C3 . G2 . C3 . G2 . D3 . A2 . D3 . A2 . "
+      .. "G2 . D3 . G2 . D3 . D3 . A2 . D3 . A2 . C3 . G2 . D3 . A2 . G2 . D3 . G2 - - .",
+    drums = "K . S . K K S . K . S S K . S R K . S . K K S . K . S S K . R R "
+      .. "K . S . K K S . K . S S K . S R K . S . K K S . K S S S K S R R "
+      .. "K . T S K . T S K T S . K K S R K . T S K . T S K T S S R S R R "
+      .. "K . S . K K S . K . S S K . S R K . S S K S S S K . S S K . . .",
+  },
+  -- Gridiron Dynasty, on the field: the stadium organ calls and the stands clap the answer.
+  organ = {
+    bpm = 126, wave = "organ", vol = 0.085,
+    lead = "C5 E5 G5 - E5 G5 C6 - . . . . . . . . D5 F5 A5 - F5 A5 D6 - . . . . . . . . "
+      .. "E5 G5 C6 - B5 - A5 - G5 - E5 - F5 - D5 - C5 - E5 - G5 - B5 - C6 - - - - - . . "
+      .. "A5 - A5 G5 F5 - A5 - G5 - G5 F5 E5 - G5 - F5 - F5 E5 D5 - F5 - E5 - D5 - G5 - - . "
+      .. "C5 E5 G5 - E5 G5 C6 - D5 F5 A5 - F5 A5 D6 - E6 - D6 C6 B5 - D6 - C6 - - - - - . .",
+    harm = ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . "
+      .. "C5 E5 G5 - G5 - F5 - E5 - C5 - D5 - B4 - E4 - G4 - B4 - D5 - E5 - - - - - . . "
+      .. "F5 - F5 E5 C5 - F5 - E5 - E5 D5 C5 - E5 - D5 - D5 C5 A4 - D5 - C5 - B4 - D5 - - . "
+      .. ". . . . . . . . . . . . . . . . C6 - B5 A5 G5 - B5 - E5 - - - - - . .",
+    bass = "C3 . G3 . C3 . G3 . C3 . G3 . C3 . G3 . D3 . A3 . D3 . A3 . G2 . D3 . G2 . D3 . "
+      .. "C3 . G3 . A2 . E3 . C3 . G3 . G2 . D3 . C3 . E3 . G2 . B2 . C3 . G2 . C3 - - . "
+      .. "F2 . C3 . F2 . C3 . C3 . G3 . C3 . G3 . D3 . A3 . D3 . A3 . G2 . D3 . G2 . D3 . "
+      .. "C3 . G3 . C3 . G3 . D3 . A3 . G2 . D3 . C3 . G3 . G2 . D3 . C3 . G2 . C3 - - .",
+    drums = "K . H . K . H . S . S . S S S . K . H . K . H . S . S . S S S . "
+      .. "K . S . K . S . K . S . K . S . K . S . K . S . K . S . K S S S "
+      .. "K H S H K H S H K H S H K H S H K H S H K H S H K . S . S S R R "
+      .. "K . S . K K S . K . S . K K S . K . S . K K S . K . S . K . . .",
+  },
+  -- Gridiron Dynasty, the coach's office: an easy tune over a walking bass.
+  frontoffice = {
+    bpm = 104, wave = "tri", vol = 0.16,
+    lead = "E5 - . D5 C5 - A4 - C5 - D5 - E5 - - . G5 - . E5 D5 - C5 - D5 - - - . . B4 C5 "
+      .. "D5 - . C5 B4 - G4 - A4 - C5 - E5 - - . F5 - E5 D5 C5 - B4 - A4 - - - - - . . "
+      .. "A5 - . G5 E5 - G5 - A5 - - . C6 - A5 - G5 - . E5 D5 - E5 - G5 - - - . . E5 D5 "
+      .. "C5 - . D5 E5 - G5 - F5 - E5 - D5 - C5 - B4 - C5 D5 E5 - G#4 - A4 - - - - - . .",
+    bass = "A2 . C3 . E3 . C3 . A2 . C3 . E3 . C3 . C3 . E3 . G3 . E3 . G2 . B2 . D3 . B2 . "
+      .. "G2 . B2 . D3 . B2 . A2 . C3 . E3 . C3 . D3 . F3 . E2 . G#2 . A2 . C3 . E3 . C3 . "
+      .. "F2 . A2 . C3 . A2 . F2 . A2 . C3 . A2 . C3 . E3 . G3 . E3 . G2 . B2 . D3 . B2 . "
+      .. "A2 . C3 . E3 . C3 . D3 . F3 . A3 . F3 . E2 . G#2 . B2 . G#2 . A2 . E3 . A2 - - .",
+    drums = "K . H . S . H . K . H . S . H . K . H . S . H . K . H . S . H . "
+      .. "K . H . S . H . K . H . S . H . K . H . S . H . K . H . S . S S "
+      .. "K . H . S . H . K . H . S . H . K . H . S . H . K . H . S . H . "
+      .. "K . H . S . H . K . H . S . H . K . H . S . H . K . H . S . S S",
+  },
+  -- Gridiron Dynasty, the fourth quarter and overtime: the clock is running.
+  twominute = {
+    bpm = 138, wave = "brass", vol = 0.055,
+    lead = "E5 . E5 . G5 - F#5 E5 B4 - - . . . B4 D5 E5 . E5 . G5 - A5 G5 F#5 - - . . . . . "
+      .. "E5 . E5 . G5 - F#5 E5 B4 - - . D5 - E5 - G5 - F#5 - E5 - D5 - E5 - - - . . . . "
+      .. "C5 - E5 - G5 - E5 - D5 - F#5 - A5 - F#5 - E5 - G5 - B5 - G5 - A5 - G5 F#5 D#5 - F#5 - "
+      .. "E5 . E5 . G5 - F#5 E5 B5 - - . A5 - G5 - F#5 - E5 - D#5 - F#5 - E5 - - - - - . .",
+    harm = ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . "
+      .. ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . "
+      .. "A4 - C5 - E5 - C5 - B4 - D5 - F#5 - D5 - B4 - E5 - G5 - E5 - F#5 - E5 D#5 B4 - D#5 - "
+      .. ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    bass = "E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 D2 D2 D3 D2 D2 D2 D3 D2 "
+      .. "E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 D2 D2 D3 D2 C3 C3 G2 C3 D3 D3 A2 D3 E2 E2 E3 E2 E2 E2 E3 E2 "
+      .. "C3 C3 G2 C3 C3 C3 G2 C3 D2 D2 D3 D2 D2 D2 D3 D2 E2 E2 E3 E2 E2 E2 E3 E2 B2 B2 F#2 B2 B2 B2 F#2 B2 "
+      .. "E2 E2 E3 E2 E2 E2 E3 E2 E2 E2 E3 E2 C3 C3 G2 C3 B2 B2 F#2 B2 B2 B2 F#2 B2 E2 E2 E3 E2 E2 - - .",
+    drums = "K . S K . K S . K . S K . K S . K . S K . K S . K . S K S S R R "
+      .. "K . S K . K S . K . S K . K S . K . S K . K S . K S S K S S R R "
+      .. "K . S K . K S . K . S K . K S . K . S K . K S . K S S K S S R R "
+      .. "K . S K . K S . K . S K . K S . K . S K . K S . K . S . K . . .",
+  },
+  -- Gridiron Dynasty, after a win: a slow march for the walk off the field.
+  victory = {
+    bpm = 112, wave = "brass", vol = 0.06,
+    lead = "D5 - - D5 F#5 - A5 - D6 - - - A5 - - . B5 - - A5 G5 - F#5 - E5 - - - - - . . "
+      .. "D5 - - D5 F#5 - A5 - D6 - - - E6 - - . F#6 - E6 D6 C#6 - E6 - D6 - - - - - . . "
+      .. "G5 - B5 - D6 - B5 - A5 - - - F#5 - - . G5 - F#5 - E5 - D5 - E5 - - - - - A5 - "
+      .. "D6 - - D6 C#6 - B5 - A5 - - - B5 - - . C#6 - D6 - E6 - C#6 - D6 - - - - - . .",
+    harm = "A4 - - A4 D5 - F#5 - F#5 - - - F#5 - - . G5 - - F#5 E5 - D5 - C#5 - - - - - . . "
+      .. "A4 - - A4 D5 - F#5 - F#5 - - - C#6 - - . D6 - C#6 B5 A5 - C#6 - F#5 - - - - - . . "
+      .. "D5 - G5 - B5 - G5 - F#5 - - - D5 - - . E5 - D5 - C#5 - B4 - C#5 - - - - - E5 - "
+      .. "B5 - - B5 A5 - G5 - F#5 - - - G5 - - . A5 - B5 - C#6 - A5 - F#5 - - - - - . .",
+    bass = "D3 . A2 . D3 . A2 . D3 . A2 . D3 . A2 . G2 . D3 . G2 . D3 . A2 . E3 . A2 . E3 . "
+      .. "D3 . A2 . D3 . A2 . D3 . A2 . A2 . E3 . D3 . A2 . A2 . E3 . D3 . A2 . D3 - - . "
+      .. "G2 . D3 . G2 . D3 . D3 . A2 . D3 . A2 . G2 . D3 . A2 . E3 . A2 . E3 . A2 . E3 . "
+      .. "B2 . F#3 . B2 . F#3 . D3 . A2 . G2 . D3 . A2 . E3 . A2 . E3 . D3 . A2 . D3 - - .",
+    drums = "K . S . K . S R K . S . K . S R K . S . K . S R K . S . K . S R "
+      .. "K . S . K . S R K . S . K . S R K . S . K . S R K . S . K S R R "
+      .. "K . S . K . S R K . S . K . S R K . S . K . S R K . S . K . S R "
+      .. "K . S . K . S R K . S . K . S R K . S . K . S R K . S . K . . .",
+  },
 }
 
 local NOTE = { C = -9, D = -7, E = -5, F = -4, G = -2, A = 0, B = 2 }
@@ -130,7 +295,12 @@ local function renderTrack(tr)
   local n = math.floor(#lead * step * RATE)
   local buf = {}
   for i = 1, n do buf[i] = 0 end
-  local voices = { { lead, "square", 0.07, 0.25 }, { bass, "tri", 0.15 } }
+  local voices = { { lead, tr.wave or "square", tr.vol or 0.07, 0.25 }, { bass, "tri", 0.15 } }
+  if tr.harm then
+    local harm = tokens(tr.harm)
+    assert(#harm == #lead, "Lead and harmony lengths differ")
+    voices[3] = { harm, tr.wave or "square", (tr.vol or 0.07) * 0.6, 0.25 }
+  end
   for _, v in ipairs(voices) do
     local toks = v[1]
     local i = 1
@@ -162,6 +332,50 @@ local function renderTrack(tr)
       for k = 0, hn - 1 do
         local idx = s0 + k + 1
         if idx <= n then buf[idx] = buf[idx] + (love.math.random() * 2 - 1) * 0.035 * (1 - k / hn) end
+      end
+    end
+  end
+  if tr.drums then
+    local drums = tokens(tr.drums)
+    assert(#drums == #lead, "Lead and drum lengths differ")
+    -- One hit: a tone falling from f to f2 (or noise when f is nil) that dies away over dur seconds.
+    local function hit(at, f, f2, dur, vol)
+      local s0, hn, phase = math.floor(at * RATE), math.floor(RATE * dur), 0
+      for k = 0, hn - 1 do
+        local idx = s0 + k + 1
+        if idx > n then break end
+        local u = k / hn
+        local v
+        if f then
+          phase = (phase + (f + (f2 - f) * u) / RATE) % 1
+          v = math.sin(phase * 2 * math.pi)
+        else
+          v = love.math.random() * 2 - 1
+        end
+        buf[idx] = buf[idx] + v * vol * (1 - u) ^ 2
+      end
+    end
+    local function snare(at, vol)
+      hit(at, nil, nil, 0.09, vol)
+      hit(at, 210, 170, 0.05, vol * 0.8)
+    end
+    for q, tok in ipairs(drums) do
+      local at = (q - 1) * step
+      for ch in tok:gmatch(".") do
+        if ch == "K" then
+          hit(at, 150, 45, 0.12, 0.3)
+        elseif ch == "S" then
+          snare(at, 0.11)
+        elseif ch == "R" then
+          snare(at, 0.08)
+          snare(at + step / 2, 0.1)
+        elseif ch == "T" then
+          hit(at, 130, 85, 0.13, 0.22)
+        elseif ch == "H" then
+          hit(at, nil, nil, 0.03, 0.04)
+        else
+          assert(ch == ".", "Bad drum: " .. tok)
+        end
       end
     end
   end
@@ -208,6 +422,11 @@ function sfx.music(name)
   musicSrc:setLooping(true)
   musicSrc:setVolume(0.6 * musicVolume)
   musicSrc:play()
+end
+
+-- Swaps the track for another while music is playing; does nothing while music is off.
+function sfx.retune(name)
+  if musicName then sfx.music(name) end
 end
 
 return sfx

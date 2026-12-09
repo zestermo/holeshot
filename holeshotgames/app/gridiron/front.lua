@@ -833,6 +833,12 @@ return function(O)
         "The current nudge. Choose this to set it back to zero." },
       { function() return "PASSING HELP: " .. (c.assist and "ON" or "OFF") end, function() c.assist = not c.assist end,
         "Makes throws a little more accurate." },
+      { function() return "REPLAYS: " .. ({ big = "BIG PLAYS", td = "TOUCHDOWNS", off = "OFF" })[c.replays or "big"] end, function(d)
+        local order = { "big", "td", "off" }
+        local at = 1
+        for i, v in ipairs(order) do if v == (c.replays or "big") then at = i end end
+        c.replays = order[(at - 1 + d) % #order + 1]
+      end, "Which plays are shown again without asking. Y on a result always shows one." },
     }
     local s = { sel = 1 }
     function s:action(a)

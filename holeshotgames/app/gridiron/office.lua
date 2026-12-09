@@ -219,7 +219,14 @@ function O.conditions(gm)
     if roll < 0.09 and C.phase == "reg" and C.week >= 11 then weather = "snow" elseif roll < 0.22 then weather = "rain" end
   end
   local att = K.gate(C, gm.h)
-  return { tier = t.fac.stadium, fill = att / K.capacity(t), weather = weather, night = night, logo = gm.h }
+  -- The wind: none under a roof, a breeze most days, a blow in bad weather.
+  local wind = { x = 0, y = 0 }
+  if not T[gm.h].stadium:find("DOME") then
+    local mph = g:random() * 12 + (weather ~= "clear" and 4 + g:random() * 6 or 0)
+    local ang = g:random() * math.pi * 2
+    wind = { x = math.cos(ang) * mph, y = math.sin(ang) * mph }
+  end
+  return { tier = t.fac.stadium, fill = att / K.capacity(t), weather = weather, night = night, logo = gm.h, wind = wind }
 end
 
 local function play(gm, home, index)
@@ -233,14 +240,17 @@ local function play(gm, home, index)
   local diff = M.level(C.di, C.dyn)
   if C.focus == 4 then diff.opp = diff.opp - 0.02 end
   if C.assist then diff.err = diff.err * 0.75 end
+  -- The same level seen from the other side, for the plays where the opponent has the ball.
+  local ddiff = M.defLevel(C.di, C.dyn)
+  if C.focus == 4 then ddiff.tackle = ddiff.tackle + 0.02 end
   local scene = O.conditions(gm)
   F.setScene(scene)
   -- A wet or frozen ball is harder to throw straight.
-  if scene.weather ~= "clear" then diff.err = diff.err * 1.15 end
+  if scene.weather ~= "clear" then diff.err, ddiff.err = diff.err * 1.15, ddiff.err * 1.15 end
   K.save(C)
   -- A whistle and a sweep of the club colours take the screen from the office to the field and back.
   app.wipe(function() gui.push(M.begin({
-    C = C, me = C.team, opp = opp, home = home, playoff = C.phase == "post", qlen = K.qlen(C), diff = diff, key = key,
+    C = C, me = C.team, opp = opp, home = home, playoff = C.phase == "post", qlen = K.qlen(C), diff = diff, ddiff = ddiff, key = key,
     week = C.week, resume = resume, seed = C.seed + C.year * 100 + C.week,
     done = function(r)
       app.wipe(function()
@@ -275,6 +285,8 @@ function O.pregame()
   local resume = save.exists(K.matchKey(C.slot))
   local scene = O.conditions(gm)
   local sky = (scene.weather == "rain" and "RAIN" or (scene.weather == "snow" and "SNOW" or "DRY")) .. (scene.night and ", UNDER LIGHTS" or "")
+  local mph = require("gridiron.kick").windSpeed(scene.wind)
+  if mph >= 6 then sky = sky .. "   WIND " .. mph end
   local s = {}
   function s:action(a)
     if back(a) then return end
