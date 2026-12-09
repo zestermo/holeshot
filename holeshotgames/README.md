@@ -88,6 +88,7 @@ function G:suspend() end             -- called when leaving mid-game; also calle
 function G:release(a) end            -- button let go, same names as action; for hold-then-release controls
 G.analog = true                      -- left stick stops sending "up"/"down"/"left"/"right" during play; read it yourself
 G.skin = "mygame.skin"               -- a module that restyles the shared title, menus, pause, help and hints (see Skins)
+G.helpPages = 3                      -- only with a skin whose drawHelp(game, t, page) shows help in pages: left and right turn them
 
 return G
 ```

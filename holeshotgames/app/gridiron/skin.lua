@@ -175,7 +175,8 @@ function S.drawPause(menu, t)
 end
 
 -- The help page is the coach's chalkboard.
-function S.drawHelp(game, t)
+-- game.help is a list of pages here, each a list of paragraphs; left and right turn them.
+function S.drawHelp(game, t, page)
   retro.rect(0, 0, W, H, "black", 0.7 * ease(t, 12))
   lg.push()
   lg.translate(0, (1 - back(t / 0.4)) * H)
@@ -196,14 +197,16 @@ function S.drawHelp(game, t)
   S.head("HOW TO PLAY", 26, 15, { c = "cream" })
   retro.rect(26, 36, 104, 1, "white", 0.5)
   local y = 44
-  for _, para in ipairs(game.help) do
+  local pg = game.help[page or 1] or game.help[1]
+  retro.text(pg.title .. "  " .. (page or 1) .. "/" .. #game.help, W - 24, 15, { c = "sun", align = "right" })
+  for _, para in ipairs(pg) do
     for _, line in ipairs(retro.wrap(para, W - 56)) do
       retro.text(line, 26, y, { c = "white" })
       y = y + 10
     end
-    y = y + 4
+    y = y + 5
   end
-  S.hints({ { "A", "BACK" } }, W / 2, H - 32, "center")
+  S.hints({ { "D-PAD", "PAGE" }, { "A", "BACK" } }, W / 2, H - 32, "center")
   lg.pop()
 end
 

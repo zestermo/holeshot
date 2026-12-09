@@ -833,6 +833,8 @@ return function(O)
         "The current nudge. Choose this to set it back to zero." },
       { function() return "PASSING HELP: " .. (c.assist and "ON" or "OFF") end, function() c.assist = not c.assist end,
         "Makes throws a little more accurate." },
+      { function() return "ON DEFENCE: " .. (c.defend and "PLAY A DEFENDER" or "CALL AND WATCH") end, function() c.defend = not c.defend end,
+        "Whether you start each defensive play steering one of your men. L and R in the defensive huddle change it for a play." },
       { function() return "REPLAYS: " .. ({ big = "BIG PLAYS", td = "TOUCHDOWNS", off = "OFF" })[c.replays or "big"] end, function(d)
         local order = { "big", "td", "off" }
         local at = 1
@@ -1352,7 +1354,16 @@ return function(O)
               for i, q in ipairs(K.QUARTERS) do
                 opts[i] = { q / 60 .. (q == 60 and " MINUTE" or " MINUTES"), function()
                   c.qi = i
-                  squad()
+                  gui.choose("WHEN THEY HAVE THE BALL", {
+                    { "CALL IT AND WATCH", function()
+                      c.defend = false
+                      squad()
+                    end, "You pick the defence for each play and your players carry it out." },
+                    { "PLAY A DEFENDER", function()
+                      c.defend = true
+                      squad()
+                    end, "You pick the defence and take one man yourself: chase, dive, swat and intercept." },
+                  }, { must = true, width = 220, text = "L and R in the defensive huddle change it play by play, and Settings can change it later." })
                 end }
               end
               gui.choose("QUARTER LENGTH", opts, { must = true, text = "Every game in the league uses it. Settings can change it later." })
@@ -1401,10 +1412,11 @@ return function(O)
     function s:resume() load() end
     function s:action(a)
       if a == "up" or a == "down" then
-        self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % 3 + 1
+        self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % 4 + 1
         sfx.play("move")
       elseif a == "a" then
         sfx.play("select")
+        if self.sel == 4 then return O.exhibition() end
         if info[self.sel] then
           local c = K.load(self.sel)
           if c then return open(c) end
@@ -1423,27 +1435,40 @@ return function(O)
     function s:draw()
       gui.frame("CAREERS")
       for i = 1, 3 do
-        local y = 34 + (i - 1) * 56
+        local y = 30 + (i - 1) * 46
         local on = i == self.sel
         local e = info[i]
-        skin.panel(14, y, 292, 48, on and 1 or 0.5)
+        skin.panel(14, y, 292, 42, on and 1 or 0.5)
         if on then
-          retro.rect(14, y + 2, 292, 46, "steel", 0.45)
-          skin.plate(6, y, 9, 48, skin.colors[1])
-          skin.plate(17, y, 2, 48, skin.colors[2])
+          retro.rect(14, y + 2, 292, 40, "steel", 0.45)
+          skin.plate(6, y, 9, 42, skin.colors[1])
+          skin.plate(17, y, 2, 42, skin.colors[2])
         end
-        txt("SLOT " .. i, 26, y + 6, "slate")
         if e then
-          txt("COACH " .. e.coach, 26, y + 18, "white")
-          txt(T[e.team].city .. " " .. T[e.team].name, 26, y + 30, "cream")
+          gui.logo(e.team, 24, y + 5, 32)
+          txt("COACH " .. e.coach, 62, y + 8, "white")
+          txt(T[e.team].city .. " " .. T[e.team].name, 62, y + 20, "cream")
           txt(e.year .. (e.phase == "off" and " OFFSEASON" or (e.phase == "post" and " PLAYOFFS" or " WEEK " .. e.week)), 296, y + 6, "sun", "right")
           txt(e.record, 296, y + 18, "white", "right")
           if e.titles > 0 then txt(e.titles .. (e.titles == 1 and " TITLE" or " TITLES"), 296, y + 30, "lime", "right") end
         else
+          txt("SLOT " .. i, 26, y + 8, "slate")
           txt("EMPTY. START A NEW CAREER.", 26, y + 20, on and "white" or "slate")
         end
       end
-      local hints = { { "A", info[self.sel] and "CONTINUE" or "NEW CAREER" } }
+      do
+        local y, on = 170, self.sel == 4
+        skin.panel(14, y, 292, 26, on and 1 or 0.5)
+        if on then
+          retro.rect(14, y + 2, 292, 24, "steel", 0.45)
+          skin.plate(6, y, 9, 26, skin.colors[1])
+          skin.plate(17, y, 2, 26, skin.colors[2])
+        end
+        gui.logo(gui.LEAGUE, 26, y + 5, 16)
+        txt("EXHIBITION GAME", 48, y + 5, on and "white" or "cream")
+        txt("ANY TWO CLUBS, ONE GAME. NOTHING IS KEPT.", 48, y + 15, "slate")
+      end
+      local hints = { { "A", self.sel == 4 and "SET IT UP" or (info[self.sel] and "CONTINUE" or "NEW CAREER") } }
       if info[self.sel] then hints[2] = { "X", "DELETE" } end
       gui.hints(hints)
     end

@@ -22,7 +22,7 @@ local GAMES = {
   crown = "games.crown",
 }
 
-local game, mode, menu, prefs, overInfo, helpBack
+local game, mode, menu, prefs, overInfo, helpBack, helpPage
 local emblem, emblemQ
 local shownMode, modeT = nil, 0
 
@@ -152,6 +152,7 @@ local openTitle, openPause
 
 local function showHelp(back)
   helpBack = back
+  helpPage = 1
   mode = "help"
 end
 
@@ -213,6 +214,10 @@ local function onAction(a)
     if a == "a" or a == "b" or a == "start" then
       sfx.play("back")
       helpBack()
+    elseif (a == "left" or a == "right" or a == "l" or a == "r") and game.helpPages then
+      -- A game whose help runs to more than one page turns them with left and right.
+      helpPage = (helpPage - 1 + ((a == "left" or a == "l") and -1 or 1)) % game.helpPages + 1
+      sfx.play("move")
     end
   elseif mode == "over" then
     if a == "a" then
@@ -316,7 +321,7 @@ local function drawTitle()
 end
 
 local function drawHelp()
-  if skin.drawHelp then return skin.drawHelp(game, modeT) end
+  if skin.drawHelp then return skin.drawHelp(game, modeT, helpPage) end
   ui.dim(0.7 * ease(modeT, 12))
   love.graphics.push()
   love.graphics.translate(0, (1 - ease(modeT, 11)) * retro.H)

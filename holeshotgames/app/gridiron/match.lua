@@ -109,7 +109,6 @@ function M.begin(o)
   local white = { jersey = "white", helmet = "white" }
   local kitMe = o.home and self.me or { jersey = "white", helmet = self.me.jersey }
   local kitOpp = o.home and { jersey = "white", helmet = self.opp.jersey } or self.opp
-  if kitOpp.helmet == "white" and kitMe.jersey == "white" then kitOpp = white end
   self.kits = { off = kitMe, def = kitOpp }
   -- When the opponent has the ball the same kits swap sides.
   self.dkits = { off = kitOpp, def = kitMe }
@@ -122,6 +121,8 @@ function M.begin(o)
   self.navHeld, self.msg, self.fn, self.dr = nil, nil, nil, nil
   self.routes, self.showSim, self.special = true, false, false
   self.call = 1
+  -- The defender the coach plays himself when the other side has the ball: a place in S.USERS, or 0 to watch.
+  self.duser = (o.defend or (o.C and o.C.defend)) and 1 or 0
   -- The huddle's pages: favourites first, then the whole book by formation, then the kicking page.
   self.pages = book.huddle(o.C and o.C.fav)
   self:setPage(1)
@@ -473,8 +474,27 @@ function M:meter(kind, pl, dist, fn)
 end
 
 -- The opponent's kick on fourth down, shown on the field before its result is announced.
+-- The other side punts and the coach's man runs it back. The model's punt is where a return would end on an
+-- ordinary day, so the ball comes down a little short of that and the return decides the rest.
+function M:puntReturn(ev)
+  local m = self.m
+  m.clock = max(0, m.clock - ev.time)
+  love.math.setRandomSeed(self.g:random(1, 2000000000))
+  S.setupReturn({
+    diff = self.diff, kits = self.kits, off = self.mine.lu, def = self.theirs.lu,
+    punt = { from = 110 - ev.from, land = 10 + clamp(ev.yl2 - 7, 4, 70) },
+  })
+  self.mode, self.showSim, self.special, self.defView, self.kickView, self.punted = "return", true, false, false, false, true
+  self.kickT = 1.2
+  m.run = false
+  F.snapTo(110 - ev.from, MID, 0)
+  fx.popup(self.opp.city .. " PUNTS", retro.W / 2, F.TOP + 34, "white")
+  sfx.play("whistle")
+end
+
 function M:oppKick(ev)
   local punt = ev.done == "punt"
+  if punt and ev.yl2 >= 12 and ev.yl2 <= 70 and not ev.text:find("TOUCHBACK", 1, true) then return self:puntReturn(ev) end
   local pl = punt and self.theirs.lu.P[1] or self.theirs.lu.K[1]
   self.mode, self.showSim, self.kickView, self.defView = "kick", true, true, true
   self.kickLos = 110 - ev.from
@@ -559,7 +579,7 @@ end
 function M:kickReturn()
   love.math.setRandomSeed(self.g:random(1, 2000000000))
   S.setupReturn({ diff = self.diff, kits = self.kits, off = self.mine.lu, def = self.theirs.lu })
-  self.mode, self.showSim, self.special, self.defView, self.kickView = "return", true, false, false, false
+  self.mode, self.showSim, self.special, self.defView, self.kickView, self.punted = "return", true, false, false, false, false
   self.kickT = 1.3
   self.m.run = false
   F.snapTo(72, MID, 0)
@@ -589,7 +609,11 @@ function M:returnOver(r)
   if r.spot <= 10 then spot = 25 end
   local text = r.spot <= 10 and "TOUCHBACK" or (r.kind == "downed" and "DOWNED" or "RETURNED TO THE " .. ballOn(self.me, self.opp, spot))
   sfx.play("whistle")
-  self:banner(text, spot >= 40 and "lime" or "white", 1.5, function() self:begin2("me", spot) end,
+  self:banner(text, spot >= 40 and "lime" or "white", 1.5, function()
+    -- After a punt the clock may have run out on the quarter; a kickoff return never ends one.
+    if self.punted then return self:next("me", spot) end
+    self:begin2("me", spot)
+  end,
     r.carrier and r.kind ~= "downed" and D.last(r.carrier) .. " BRINGS IT OUT" or nil)
 end
 
@@ -679,7 +703,7 @@ function M:defPreview()
   love.math.setRandomSeed(self.dseed)
   S.setup(self.oppPlay, 10 + d.yl, {
     diff = self.ddiff, kits = self.dkits, down = d.down, togo = d.togo, off = self.theirs.lu, def = self.mine.lu,
-    ai = true, flip = true, call = CALLS[self.call],
+    ai = true, flip = true, call = CALLS[self.call], user = self.duser > 0 and self.duser or nil,
   })
 end
 
@@ -713,6 +737,7 @@ function M:driveEvent(ev)
   local sub = ev.text and ev.text:gsub("%. TOUCHDOWN$", ""):gsub("%. FIRST DOWN$", ""):gsub("%. SAFETY$", "") or nil
   m.clock = max(0, m.clock - ev.time)
   if ev.kind ~= "flag" and ev.kind ~= "kick" then bump(m.theirs, "plays", 1) end
+  if ev.kind ~= "flag" and ev.text and ev.text:find("FIRST DOWN", 1, true) then bump(m.theirs, "fd", 1) end
   if ev.kind == "flag" or (ev.kind == "kick" and not ev.shown) then self.showSim = false end
   if ev.done == "td" then
     local pts, how = D.convert(d, self:ctx(), self.g)
@@ -779,6 +804,7 @@ function M:driveStep(quiet)
   local text, n, yl, sound = ev.text, nil, nil, "card"
   m.clock = max(0, m.clock - ev.time)
   if ev.kind ~= "flag" and ev.kind ~= "kick" then bump(m.theirs, "plays", 1) end
+  if ev.kind ~= "flag" and ev.text and ev.text:find("FIRST DOWN", 1, true) then bump(m.theirs, "fd", 1) end
   if ev.done == "td" then
     local pts, how = D.convert(d, ctx, self.g)
     m.opp = m.opp + 6 + pts
@@ -957,13 +983,20 @@ function M:action(a)
       self.call = wrap(self.call + ((a == "up" or a == "left") and -1 or 1), #D.calls)
       sfx.play("move")
       self:defPreview()
+    elseif a == "l" or a == "r" then
+      -- L and R go round the defenders he can take, and "nobody" to call it and watch.
+      local n = #S.USERS + 1
+      self.duser = (self.duser + (a == "r" and 1 or -1)) % n
+      sfx.play("move")
+      self:defPreview()
     elseif a == "a" then
       self:defSnap()
     elseif a == "x" then
       self:simRest()
     end
   elseif mode == "dlive" then
-    if a == "select" then self:flipCamera() end
+    if a == "select" then return self:flipCamera() end
+    S.action(a)
   elseif mode == "live" or mode == "return" then
     if a == "select" then return self:flipCamera() end
     S.action(a)
@@ -1055,7 +1088,7 @@ local function drawHud(self)
       line = DOWNS[d.down] .. " & " .. (d.yl + d.togo >= 100 and "GOAL" or d.togo) .. "  " .. ballOn(self.opp, self.me, d.yl)
     end
   elseif self.mode == "return" then
-    line = "KICKOFF"
+    line = self.punted and "PUNT RETURN" or "KICKOFF"
   elseif self.showSim and m.down <= 4 and S.play.kind ~= "return" then
     line = DOWNS[m.down] .. " & " .. (m.yl + m.togo >= 100 and "GOAL" or m.togo) .. "  " .. ballOn(self.me, self.opp, m.yl)
   end
@@ -1083,9 +1116,18 @@ local function drawFooter(self)
   elseif mode == "replay" then
     hints = { { "A", "SKIP" } }
   elseif mode == "dhuddle" then
-    hints = { { "A", "SNAP" }, { "D-PAD", "CALL" }, { "X", "SIM DRIVE" } }
+    hints = { { "A", "SNAP" }, { "D-PAD", "CALL" }, { "L/R", "PLAY AS" }, { "X", "SIM DRIVE" } }
   elseif mode == "dlive" then
-    hints = { { "SEL", "CAMERA" } }
+    local st = S.defending()
+    if st == "block" then
+      hints = { { "A", "FIGHT OFF THE BLOCK" }, { "B", "SWITCH" } }
+    elseif st == "air" then
+      hints = { { "X", "SWAT" }, { "Y", "PICK IT OFF" }, { "B", "SWITCH" } }
+    elseif st then
+      hints = { { "A", "DIVE" }, { "B", "SWITCH" }, { "R2", "SPRINT" } }
+    else
+      hints = { { "SEL", "CAMERA" } }
+    end
   elseif mode == "live" then
     if S.ball.state == "loose" then
       hints = { { "D-PAD", "GET ON THE BALL" } }
@@ -1173,7 +1215,7 @@ local function drawDefHuddle(self)
   local w, y = 128, 30
   local age = love.timer.getTime() - hud.at
   local x = retro.W - 6 - w + floor(150 * math.exp(-age * 15))
-  skin.panel(x, y, w, 116)
+  skin.panel(x, y, w, 130)
   skin.plate(x + 3, y + 4, w - 10, 12, skin.colors[1])
   retro.text("YOUR DEFENCE", x + w / 2, y + 6, { align = "center", c = "white", shadow = true })
   local want = y + 20 + (self.call - 1) * 10
@@ -1192,6 +1234,9 @@ local function drawDefHuddle(self)
     retro.text(line, x + 7, y + 63 + (i - 1) * 9, { c = "cream" })
   end
   retro.text("THEY SHOW " .. self.oppPlay.form, x + 7, y + 103, { c = "sun" })
+  local u = S.USERS[self.duser]
+  retro.text("YOU PLAY", x + 7, y + 116, { c = "slate" })
+  retro.text(u and u.name or "NOBODY", x + w - 9, y + 116, { c = u and "lime" or "silver", align = "right" })
 end
 
 local function drawPat(self)

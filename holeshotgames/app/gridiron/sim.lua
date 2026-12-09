@@ -288,6 +288,9 @@ local function reset(play, los, o)
   S.ai, S.flip = o.ai or false, o.flip or false
   S.aiT, S.aiRead, S.aiPanic, S.aiLook, S.aiHurry = 0, 0, nil, nil, false
   S.breaks = 0
+  -- The defender the player steers when his side defends (nil when he only watches), his own wind, and the
+  -- jump he made at the ball in the air.
+  S.user, S.ustam, S.uplay = nil, STAMINA, nil
   S.players, S.off, S.def = {}, {}, {}
   S.phase, S.t, S.acc = "pre", 0, 0
   S.result, S.carrier, S.charge, S.runner, S.mesh, S.thrown, S.caught, S.pickedBy = nil, nil, nil, nil, nil, nil, false, nil
@@ -343,7 +346,19 @@ function S.setup(play, los, o)
   end
   S.ball = { state = "held", x = los - 0.4, y = MID, z = 0 }
   if not o.preview then defence(o) end
+  -- o.user names the defender the player takes: an index into S.USERS.
+  local u = o.user and S.USERS[o.user]
+  if u and S.ai then S.user = S.def[u.at] end
 end
+
+-- The defenders a player can take before the snap. at is the man's place in S.def (four linemen, three
+-- linebackers, two corners, two safeties).
+S.USERS = {
+  { name = "LINEBACKER", at = 6, note = "The middle of the field: fill against the run, sit under the short pass." },
+  { name = "SAFETY", at = 10, note = "The last man back. Keep everything in front of you." },
+  { name = "CORNER", at = 8, note = "Stay with your receiver and go up for the ball." },
+  { name = "PASS RUSHER", at = 1, note = "Press A to fight off the block, then run the passer down." },
+}
 
 function S.snap()
   S.phase, S.t, S.acc = "live", 0, 0
@@ -373,15 +388,21 @@ end
 -- A kickoff return. The kicking team lines up on its 35 (x 75) and the ball comes down near the returner's goal
 -- line; the returner stands in as S.qb so the running controls work as they do for any ball carrier.
 -- o: diff, kits, off (the returning lineup), def (the kicking lineup).
+-- o.punt = { from, land } makes it a punt instead: kicked from the line at x = from and coming down at x = land,
+-- with both sides starting at that line.
 function S.setupReturn(o)
-  reset({ name = "KICK RETURN", kind = "return", slots = {}, qb = { 0, 0 } }, 72, o)
+  local pt = o.punt
+  local kx = pt and pt.from or 75
+  reset({ name = pt and "PUNT RETURN" or "KICK RETURN", kind = "return", slots = {}, qb = { 0, 0 } }, pt and kx or 72, o)
   S.returning, S.runBlock = true, true
+  S.kickFrom, S.punted = pt and min(118, kx + 13) or 75, pt ~= nil
   local lu, dl = o.off, o.def
   local back
   for _, pl in ipairs({ lu.RB2, lu.WR[3], lu.WR4, lu.RB[1], lu.WR[2] }) do
     if pl and (not back or pl.r[P.SPD] > back.r[P.SPD]) then back = pl end
   end
   local lx, ly = 12 + random() * 8, MID + (random() * 2 - 1) * 13
+  if pt then lx, ly = pt.land, MID + (random() * 2 - 1) * 10 end
   S.landing = { lx, ly }
   S.qb = make("off", "RB", lx + 1.5, MID, back or lu.QB[1])
   S.qb.role = "return"
@@ -393,9 +414,17 @@ function S.setupReturn(o)
     p.setX = set
     return p
   end
-  for i = 1, 5 do blocker(lu.OL[i], 56, MID + (i - 3) * 8, 42) end
   local wedge = { lu.TE[1], lu.TE2, lu.WR[1], lu.WR[2], lu.RB[1], lu.WR[3], lu.WR4, lu.RB2 }
   local spots = { { 40, MID - 13, 31 }, { 40, MID - 4, 30 }, { 40, MID + 4, 30 }, { 40, MID + 13, 31 }, { 26, MID, 22 } }
+  if pt then
+    -- The return team rushes nobody: it lines up across from the punt and drops back to set a wall.
+    local wall = lx + (kx - lx) * 0.5
+    for i = 1, 5 do blocker(lu.OL[i], kx - 1.2, MID + (i - 3) * 2.6, wall) end
+    spots = { { kx - 1.2, MID - 15, wall - 5 }, { kx - 1.2, MID - 8, wall - 3 }, { kx - 1.2, MID + 8, wall - 3 }, { kx - 1.2, MID + 15, wall - 5 },
+      { lx + 9, MID, lx + 6 } }
+  else
+    for i = 1, 5 do blocker(lu.OL[i], 56, MID + (i - 3) * 8, 42) end
+  end
   local k = 1
   for _, pl in ipairs(wedge) do
     local sp = spots[k]
@@ -408,20 +437,27 @@ function S.setupReturn(o)
   for i, pl in ipairs(cover) do
     if i > 11 then break end
     local last = i == 11
-    local d = make("def", pl.pos, last and 82 or 74, last and MID or 3 + (i - 1) * (WID - 6) / 9, pl)
+    local d
+    if pt then
+      d = make("def", pl.pos, last and S.kickFrom or kx + 0.9, last and MID or MID + (i - 5.5) * 3.6, pl)
+    else
+      d = make("def", pl.pos, last and 82 or 74, last and MID or 3 + (i - 1) * (WID - 6) / 9, pl)
+    end
     d.assign = { type = "rush" }
     d.late = last
   end
-  S.ball = { state = "held", x = 75, y = MID, z = 0 }
+  S.ball = { state = "held", x = S.kickFrom, y = MID, z = 0 }
 end
 
 -- The kick itself: the ball hangs for a little under three seconds.
 function S.kick()
   S.phase, S.t, S.acc = "live", 0, 0
   local lx, ly = S.landing[1], S.landing[2]
+  local kx = S.kickFrom
+  -- A punt hangs longer for its length than a kickoff, so the coverage is nearer when it comes down.
   S.ball = {
-    state = "air", x = 75, y = MID, z = 1, fx = 75, fy = MID, tx = lx, ty = ly, t = 0,
-    T = 2.3 + (75 - lx) * 0.008, peak = 9, target = S.qb, kind = "kick", tried = {},
+    state = "air", x = kx, y = MID, z = 1, fx = kx, fy = MID, tx = lx, ty = ly, t = 0,
+    T = S.punted and 3.0 + (kx - lx) * 0.014 or 2.3 + (kx - lx) * 0.008, peak = S.punted and 11 or 9, target = S.qb, kind = "kick", tried = {},
   }
   S.carrier, S.scramble, S.handed, S.readT = nil, true, true, 0
   sfx.play("kick")
@@ -542,6 +578,8 @@ local function engagedTick(d)
   if drive and b.pos ~= "OL" then p = p + 0.1 + (S.diff.shed or 0) end
   if c and c.team == "off" and (c ~= S.qb or S.scramble) and dist(d.x, d.y, c.x, c.y) < 4 then p = p * 2.5 + 0.1 end
   if beaten(d) then p = 1 end
+  -- The player's own man fights off a block faster the harder A is pressed.
+  if d.mash then p, d.mash = p + d.mash, nil end
   if random() < p then
     d.state, d.eng, d.claimedBy, d.noBlock = "ok", nil, nil, 1.2
     b.state, b.eng, b.target, b.timer = "stun", nil, nil, 0.8
@@ -604,6 +642,7 @@ local function intercept(d)
   local b = S.ball
   b.state, b.holder = "held", d
   S.carrier, S.intercepted, S.charge, S.pickedBy = d, true, nil, d.pl
+  if S.user then S.user = d end
   for _, p in ipairs(S.players) do
     if p.state == "engaged" then p.state, p.eng = "ok", nil end
     p.target, p.claimedBy = nil, nil
@@ -660,6 +699,12 @@ local function arrive()
     if d.state == "ok" and (not near or dd < nd) then near, nd = d, dd end
   end
   nd = nd or 99
+  -- The player's defender went up for it: in time and within reach, he is the man on the ball.
+  local jump
+  local u, up = S.user, S.uplay
+  if u and up and u.state == "ok" and S.t - up.t <= 0.5 and dist(u.x, u.y, b.tx, b.ty) <= 2.6 then
+    jump, near, nd = up.kind, u, min(nd, 0.6)
+  end
   local dr = rec.state == "ok" and dist(rec.x, rec.y, b.tx, b.ty) or 99
   local hands = 0
   if b.press then hands = b.press <= 0.16 and 2 or (b.press <= 0.32 and 1 or -1) end
@@ -673,17 +718,27 @@ local function arrive()
       local dot = (ux * vx + uy * vy) / (max(0.1, sqrt(ux * ux + uy * uy)) * max(0.1, sqrt(vx * vx + vy * vy)))
       if dot < -0.2 then c = c * 0.55 end
     end
+    if jump then c = max(c, 0.7) end
     local p = 0.94 - 0.6 * c * S.diff.cover * (0.7 + (near and near.cov or 60) / 230) - (dr / CATCH_R) ^ 2 * 0.25 + (rec.cat - 75) * 0.004
     if rec.deep and b.kind == "lob" then p = p + 0.08 end
     if b.kind == "bullet" then p = p + 0.06 * c elseif b.kind == "lob" then p = p - 0.1 * c end
     -- A bullet from close in is on the receiver before he can get his hands up.
     if b.kind == "bullet" and b.short then p = p - 0.07 end
     p = p + HANDS[hands]
-    if random() < clamp(p, 0.05, 0.97) then return catch(rec, hands == 2) end
-    if c > 0.3 and random() < (0.08 + 0.22 * c * near.int / 100) * (near.hawk and 1.4 or 1) then return intercept(near) end
-    return finish("incomplete", { note = c > 0.3 and "BROKEN UP" or "DROPPED" })
+    -- A swat knocks most balls down and catches none; going for the pick breaks up fewer, wins the ball more
+    -- often, and leaves the defender on the ground if the catch is made.
+    if jump then p = p - (jump == "swat" and 0.32 or 0.1) end
+    if random() < clamp(p, 0.05, 0.97) then
+      if jump == "pick" then u.state, u.timer = "stun", 0.9 end
+      return catch(rec, hands == 2)
+    end
+    if c > 0.3 and jump ~= "swat" and random() < (0.08 + 0.22 * c * near.int / 100) * (near.hawk and 1.4 or 1) * (jump == "pick" and 2.6 or 1) then
+      return intercept(near)
+    end
+    if jump == "swat" then say("SWATTED!", u, "lime") end
+    return finish("incomplete", { note = jump == "swat" and "SWATTED AWAY" or (c > 0.3 and "BROKEN UP" or "DROPPED") })
   end
-  if near and nd <= 1.2 and random() < 0.3 * near.int / 70 then return intercept(near) end
+  if near and nd <= 1.2 and jump ~= "swat" and random() < 0.3 * near.int / 70 * (jump == "pick" and 2 or 1) then return intercept(near) end
   finish("incomplete", { note = "OFF TARGET" })
 end
 
@@ -710,6 +765,7 @@ end
 
 local function launch(tx, ty, speed, peak, rec, kind)
   local q = S.qb
+  S.uplay = nil
   S.ball = {
     state = "air", x = q.x, y = q.y, z = 2, fx = q.x, fy = q.y, tx = tx, ty = ty, t = 0,
     T = clamp(dist(q.x, q.y, tx, ty) / speed, 0.25, 2.5), peak = peak, target = rec, kind = kind, tried = {},
@@ -1068,11 +1124,45 @@ local function coverage(d)
   seek(d, min(tx, 119), ty, k, true)
 end
 
+-- The player's defender. He keeps to his job until the stick moves, and from then on goes where he is sent.
+-- Returns false while he is still on his own.
+local function userTick(d)
+  if d.lunge then
+    -- A dive at the runner: he is committed until it lands or misses.
+    d.lunge = d.lunge - DT
+    if d.lunge <= 0 then d.lunge, d.state, d.timer = nil, "stun", 0.8 end
+    return true
+  end
+  local mx, my = input.move()
+  if S.flip then mx = -mx end
+  if mx * mx + my * my > 0.09 then d.free = true end
+  if not d.free then return false end
+  local k = 1
+  if input.down("r2") and S.ustam > 0 and (mx ~= 0 or my ~= 0) then
+    k = 1.1
+    S.ustam = S.ustam - DT
+  else
+    S.ustam = min(STAMINA, S.ustam + DT * 0.35)
+  end
+  steer(d, mx * d.spd * k, my * d.spd * k)
+  return true
+end
+
 local function defTick(d)
   if d.state == "engaged" then return engagedTick(d) end
   if d.state ~= "ok" then return steer(d, 0, 0) end
   local c = S.carrier
   if S.ball.state == "loose" then return chase(d) end
+  if d == S.user then
+    if S.intercepted and d == c then
+      -- He has picked it off: the stick runs it back, and left alone he heads for the goal line by himself.
+      local mx, my = input.move()
+      if S.flip then mx = -mx end
+      if mx * mx + my * my > 0.09 then return steer(d, mx * d.spd, my * d.spd) end
+    elseif not S.intercepted and not S.returning and userTick(d) then
+      return
+    end
+  end
   -- Kick coverage runs down the field in lanes, closing on the spot the ball will land.
   if S.returning and S.ball.state == "air" then
     return seek(d, S.ball.tx + 7, d.hy + (S.ball.ty - d.hy) * 0.35, d.late and 0.55 or 0.92)
@@ -1114,12 +1204,14 @@ local function tryTackle(d, c)
       if e ~= d and e.state == "ok" and dist(e.x, e.y, c.x, c.y) < 3 then help = help + 1 end
     end
     p = p + min(2, help) * 0.07
+    -- A dive is a surer tackle than an arm.
+    if d.lunge then p = p + 0.1 end
     if speedOf(c) < 2.5 then p = p + 0.12 end
     if S.t - (c.lastBreak or -9) < 0.6 then p = p + 0.12 end
     p = clamp(p, 0.08, 0.97)
   end
   if random() >= p then
-    d.state, d.timer = "stun", 0.7
+    d.state, d.timer, d.lunge = "stun", d.lunge and 1.0 or 0.7, nil
     -- Breaking a tackle costs the runner his stride for a moment.
     c.lastBreak, c.stagger = S.t, 0.45
     S.breaks = S.breaks + 1
@@ -1237,7 +1329,7 @@ local function step()
   if not c then return end
   for _, d in ipairs(c.team == "off" and S.def or S.off) do
     -- S.diff.reach lengthens the arms of the player's own defenders a little, so a runner cannot brush past them.
-    if d.state == "ok" and d.tcd <= 0 and dist(d.x, d.y, c.x, c.y) < TACKLE_R + (c.team == "off" and S.diff.reach or 0) then
+    if d.state == "ok" and d.tcd <= 0 and dist(d.x, d.y, c.x, c.y) < TACKLE_R + (c.team == "off" and S.diff.reach or 0) + (d.lunge and 0.7 or 0) then
       tryTackle(d, c)
       if S.phase ~= "live" then return end
     end
@@ -1300,8 +1392,70 @@ local function power(ch)
   return clamp((ch.t - 0.08) / HOLD, 0, 1)
 end
 
+-- Hands the player the defender nearest the ball.
+local function switchUser()
+  local b, best, bd = S.ball, nil, nil
+  local tx, ty = b.x, b.y
+  if b.state == "air" then tx, ty = b.tx, b.ty end
+  for _, d in ipairs(S.def) do
+    local dd = dist(d.x, d.y, tx, ty)
+    if d ~= S.user and d.state == "ok" and (not best or dd < bd) then best, bd = d, dd end
+  end
+  if not best then return end
+  -- The man he leaves goes back to his job; the new one keeps his until the stick moves.
+  S.user.free = nil
+  S.user = best
+  best.free = nil
+  sfx.play("move")
+end
+
+-- The buttons while the player's side defends: A dives at the runner (or fights off a block), B takes the
+-- defender nearest the ball, and with a pass in the air X swats at it and Y goes for the interception.
+local function userAction(a)
+  local d, b, c = S.user, S.ball, S.carrier
+  if S.intercepted or S.returning or b.state == "loose" then return end
+  if a == "b" then return switchUser() end
+  if d.state == "engaged" then
+    -- Each press adds a little to the next try at getting free and brings that try a little nearer.
+    if a == "a" then d.mash, d.shedT = min(0.18, (d.mash or 0) + 0.03), d.shedT - 0.02 end
+    return
+  end
+  if d.state ~= "ok" or d.lunge then return end
+  if b.state == "air" and b.target and b.kind ~= "kick" then
+    if (a == "x" or a == "y" or a == "a") and not S.uplay then
+      S.uplay = { kind = a == "y" and "pick" or "swat", t = S.t }
+      d.pose, d.poseT, d.free = "catch", 0.35, true
+    end
+    return
+  end
+  if a == "a" and c and c.team == "off" and b.state == "held" then
+    -- The dive goes at the runner when he is close, otherwise the way the defender is running.
+    local dx, dy = c.x + c.vx * 0.15 - d.x, c.y + c.vy * 0.15 - d.y
+    local dd = sqrt(dx * dx + dy * dy)
+    if dd > 4.5 then
+      local sp = speedOf(d)
+      if sp < 1 then return end
+      dx, dy, dd = d.vx, d.vy, sp
+    end
+    d.lunge, d.free = 0.24, true
+    d.vx, d.vy = dx / dd * d.spd * 1.55, dy / dd * d.spd * 1.55
+    sfx.play("drop")
+  end
+end
+
+-- "lunge" while the player's defender is diving, "air" while a pass he can jump for is on its way, "block" while
+-- he is held by a blocker, true otherwise; nil when the player has no defender.
+function S.defending()
+  local d = S.user
+  if not d or S.phase ~= "live" then return nil end
+  if d.state == "engaged" then return "block" end
+  if S.ball.state == "air" and S.ball.target then return "air" end
+  return true
+end
+
 function S.action(a)
   local c, b = S.carrier, S.ball
+  if S.phase == "live" and S.ai and S.user then return userAction(a) end
   if S.phase ~= "live" or S.ai then return end
   if b.state == "air" and b.target and b.kind ~= "kick" then
     -- One press of A as the pass comes down. Presses made while it is still far off are ignored.
@@ -1394,7 +1548,7 @@ end
 local function frameOf(p)
   local fr = sheet.meta.frames
   if p.state == "down" then return fr.down end
-  if p.dive then return fr.dive end
+  if p.dive or p.lunge then return fr.dive end
   if p.pose == "cheer" then return fr.cheer + floor(S.time * 6) % fr.cheerN end
   if p.poseT > 0 then return fr[p.pose] end
   if S.charge and p == S.qb then return fr.wind end
@@ -1435,6 +1589,17 @@ local function drawPlayer(p)
   if S.phase == "live" and ((p == S.carrier and p.team == "off") or (p == S.chaser and S.ball.state == "loose")) then
     retro.color("sun", 0.9)
     love.graphics.ellipse("line", sx, sy, 8 * z, 3.5 * z)
+  end
+  if p == S.user and S.phase ~= "done" then
+    -- The player's defender: a ring on the grass and a marker over his head.
+    retro.color("lime", 0.95)
+    love.graphics.ellipse("line", sx, sy, 8 * z, 3.5 * z)
+    love.graphics.ellipse("line", sx, sy, 9 * z, 4 * z)
+    local hy = floor(sy - 26 * z + math.sin(S.time * 6) * 1.5)
+    retro.color("black")
+    love.graphics.polygon("fill", sx - 5, hy - 1, sx + 5, hy - 1, sx, hy + 6)
+    retro.color("lime")
+    love.graphics.polygon("fill", sx - 3, hy, sx + 3, hy, sx, hy + 4)
   end
   local face = p.face
   if p.move == "spin" then face = floor(S.t * 16) % 2 == 0 and 1 or -1 end

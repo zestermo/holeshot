@@ -20,6 +20,7 @@ local skin = require("gridiron.skin")
 local O = {}
 local floor, min, max = math.floor, math.min, math.max
 local C
+local dress -- set further down: puts the club's colours on the screens
 
 local function txt(s, x, y, c, align, scale)
   retro.text(s, x, y, { c = c or "white", align = align, s = scale })
@@ -161,13 +162,25 @@ function O.postgame(info)
       txt(line[2], 12, 107 + i * 21, "white")
     end
     retro.rect(168, 28, 1, 180, "steel")
-    txt("AROUND THE LEAGUE", 244, 30, "sun", "center")
-    gui.drawList(self.list, 174, 46, 136, 12, function(e, x, y)
-      txt(e[1], x + 4, y, e[5] and "white" or "silver")
-      txt(e[2], x + 40, y, "white", "right")
-      txt(e[3], x + 74, y, e[5] and "white" or "silver")
-      txt(e[4], x + 110, y, "white", "right")
-    end)
+    if info.numbers then
+      txt("THE NUMBERS", 244, 30, "sun", "center")
+      txt(T[C.team].abbr, 216, 46, "silver", "right")
+      txt(T[info.opp].abbr, 272, 46, "silver")
+      for i, r in ipairs(info.numbers) do
+        local y = 46 + i * 13
+        txt(r[1], 244, y, "slate", "center")
+        txt(r[2], 196, y, r[2] > r[3] and "sun" or "cream", "right")
+        txt(r[3], 292, y, r[3] > r[2] and "sun" or "cream")
+      end
+    else
+      txt("AROUND THE LEAGUE", 244, 30, "sun", "center")
+      gui.drawList(self.list, 174, 46, 136, 12, function(e, x, y)
+        txt(e[1], x + 4, y, e[5] and "white" or "silver")
+        txt(e[2], x + 40, y, "white", "right")
+        txt(e[3], x + 74, y, e[5] and "white" or "silver")
+        txt(e[4], x + 110, y, "white", "right")
+      end)
+    end
     if info.note then
       retro.rect(0, 196, retro.W, 14, "black", 0.5)
       txt(info.note, retro.W / 2, 199, "sun", "center")
@@ -295,7 +308,7 @@ function O.versus(gm, scene, go)
     txt(t.city, cx, 154, "white", "center")
     local scale = math.min(0.8, 132 / retro.displayWidth("gridiron_head", t.name))
     skin.head(t.name, cx, 163, { align = "center", c = "sun", s = scale })
-    txt(L.record(C.teams[tid]), cx, 184, "cream", "center")
+    txt(gm.lines and gm.lines[tid] or L.record(C.teams[tid]), cx, 184, "cream", "center")
   end
   function s:draw()
     local t = self.t
@@ -329,11 +342,134 @@ function O.versus(gm, scene, go)
       skin.big("VS", retro.W / 2, 104 - 14 * pop, { align = "center", c = "sun", s = pop })
     end
     retro.rect(0, 196, retro.W, 22, "black", 0.72)
-    txt(O.when() .. "   " .. T[gm.h].stadium, retro.W / 2, 199, "sun", "center")
+    txt((gm.label or O.when()) .. "   " .. T[gm.h].stadium, retro.W / 2, 199, "sun", "center")
     local sky = scene.weather == "rain" and "RAIN" or (scene.weather == "snow" and "SNOW" or "DRY")
     local mph = require("gridiron.kick").windSpeed(scene.wind)
     txt("CROWD " .. K.gate(C, gm.h) .. "   " .. sky .. (scene.night and "   NIGHT GAME" or "") .. (mph >= 6 and "   WIND " .. mph or ""), retro.W / 2, 208, "silver", "center")
     gui.hints({ { "A", "KICK OFF" } })
+  end
+  return gui.push(s)
+end
+
+-- An exhibition: one game between any two clubs, outside every career. The clubs are the ones a new league
+-- starts with, the same each time, and nothing about the game is kept but the choices made here.
+function O.exhibition()
+  local X = K.new({ seed = 20270911, coach = "COACH", team = 1 })
+  X.dynOn = false
+  C = X
+  local set = save.exists("gridiron_exhibition") and save.load("gridiron_exhibition") or {}
+  local e = {
+    me = set.me or 1, opp = set.opp or 17, home = set.home ~= false, di = set.di or 2, qi = set.qi or 2,
+    defend = set.defend or false, sky = set.sky or 1,
+  }
+  local units = {}
+  local function unit(tid)
+    units[tid] = units[tid] or L.units(X, tid)
+    return units[tid]
+  end
+  local SKY = { "AS IT COMES", "DRY", "RAIN", "SNOW" }
+  local rows = {
+    { "YOUR CLUB", function() return T[e.me].city .. " " .. T[e.me].name end, function(d) e.me = (e.me - 1 + d) % 32 + 1 end, true },
+    { "OPPONENT", function() return T[e.opp].city .. " " .. T[e.opp].name end, function(d) e.opp = (e.opp - 1 + d) % 32 + 1 end, true },
+    { "GROUND", function() return (e.home and "HOME, " or "AWAY, ") .. T[e.home and e.me or e.opp].stadium end, function() e.home = not e.home end },
+    { "LEVEL", function() return M.DIFFS[e.di].name end, function(d) e.di = (e.di - 1 + d) % #M.DIFFS + 1 end },
+    { "QUARTERS", function() return K.QUARTERS[e.qi] / 60 .. (K.QUARTERS[e.qi] == 60 and " MINUTE" or " MINUTES") end,
+      function(d) e.qi = (e.qi - 1 + d) % #K.QUARTERS + 1 end },
+    { "ON DEFENCE", function() return e.defend and "PLAY A DEFENDER" or "CALL AND WATCH" end, function() e.defend = not e.defend end },
+    { "WEATHER", function() return SKY[e.sky] end, function(d) e.sky = (e.sky - 1 + d) % #SKY + 1 end },
+    { "KICK OFF" },
+  }
+  local s = { sel = 1 }
+  local function kickOff()
+    if e.me == e.opp then return gui.message("EXHIBITION", "A club cannot play itself. Pick another opponent.", nil, "coral") end
+    save.store("gridiron_exhibition", e)
+    X.team, X.di, X.qi, X.defend, X.assist = e.me, e.di, e.qi, e.defend, true
+    -- A new day each time, so the weather, the wind and the bounces are not the same game twice.
+    X.seed, X.week = os.time() % 100000000, love.math.random(1, L.WEEKS)
+    dress()
+    local gm = { h = e.home and e.me or e.opp, a = e.home and e.opp or e.me, label = "EXHIBITION", lines = {} }
+    for _, tid in ipairs({ e.me, e.opp }) do
+      gm.lines[tid] = "OFF " .. floor(unit(tid).off + 0.5) .. "  DEF " .. floor(unit(tid).def + 0.5)
+    end
+    local diff, ddiff = M.level(e.di, 0), M.defLevel(e.di, 0)
+    diff.err = diff.err * 0.75
+    local scene = O.conditions(gm)
+    if e.sky > 1 and not T[gm.h].stadium:find("DOME") then scene.weather = ({ "clear", "clear", "rain", "snow" })[e.sky] end
+    F.setScene(scene)
+    if scene.weather ~= "clear" then diff.err, ddiff.err = diff.err * 1.15, ddiff.err * 1.15 end
+    O.versus(gm, scene, function() app.wipe(function() gui.pop() gui.push(M.begin({
+      C = X, me = e.me, opp = e.opp, home = e.home, qlen = K.QUARTERS[e.qi], diff = diff, ddiff = ddiff, seed = X.seed,
+      done = function(r)
+        app.wipe(function()
+          gui.pop()
+          O.postgame({
+            title = "EXHIBITION FINAL", opp = e.opp, my = r.me, their = r.opp, ot = r.ot, mine = r.mine, theirs = r.theirs,
+            stars = stars(r.box, e.me), scores = {},
+            numbers = {
+              { "PASSING", r.mine.pyd or 0, r.theirs.pyd or 0 }, { "RUNNING", r.mine.ryd or 0, r.theirs.ryd or 0 },
+              { "FIRST DOWNS", r.mine.fd or 0, r.theirs.fd or 0 }, { "PLAYS", r.mine.plays or 0, r.theirs.plays or 0 },
+              { "TAKEAWAYS", r.theirs.to or 0, r.mine.to or 0 },
+            },
+          })
+        end)
+      end,
+    })) end) end)
+  end
+  function s:action(a)
+    local row = rows[self.sel]
+    if a == "up" or a == "down" then
+      self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % #rows + 1
+      sfx.play("move")
+    elseif (a == "left" or a == "right") and row[3] then
+      row[3](a == "left" and -1 or 1)
+      sfx.play("move")
+    elseif (a == "l" or a == "r") and row[4] then
+      -- L and R step a whole division at a time through the clubs.
+      row[3](a == "l" and -4 or 4)
+      sfx.play("move")
+    elseif a == "a" then
+      if row[3] then
+        row[3](1)
+        return sfx.play("move")
+      end
+      sfx.play("select")
+      kickOff()
+    elseif a == "x" then
+      sfx.play("select")
+      kickOff()
+    elseif a == "y" then
+      repeat e.opp = love.math.random(1, 32) until e.opp ~= e.me
+      sfx.play("move")
+    elseif a == "b" then
+      sfx.play("back")
+      gui.pop()
+    end
+  end
+  function s:draw()
+    gui.frame("EXHIBITION", "ONE GAME, ANY TWO CLUBS", O.accent(e.me))
+    local function club(tid, cx, label)
+      gui.logo(tid, cx - 24, 30, 48)
+      txt(label, cx, 80, "slate", "center")
+      txt(T[tid].abbr .. "  OFF " .. floor(unit(tid).off + 0.5) .. "  DEF " .. floor(unit(tid).def + 0.5), cx, 90, "cream", "center")
+    end
+    club(e.me, 84, "YOU")
+    club(e.opp, retro.W - 84, "THEM")
+    skin.head("VS", retro.W / 2, 46, { align = "center", c = "sun" })
+    for i, r in ipairs(rows) do
+      local y = 104 + (i - 1) * 12
+      local on = i == self.sel
+      if on then
+        skin.plate(10, y - 2, 300, 11, skin.colors[1])
+        skin.plate(10, y - 2, 2, 11, skin.colors[2])
+      end
+      if r[2] then
+        txt(r[1], 18, y, on and "white" or "slate")
+        txt((on and "< " or "") .. r[2]() .. (on and " >" or ""), 304, y, on and "white" or "cream", "right")
+      else
+        txt(r[1], retro.W / 2, y, on and "white" or "sun", "center")
+      end
+    end
+    gui.hints({ { "D-PAD", "CHANGE" }, { "X", "KICK OFF" }, { "Y", "ANY OPPONENT" }, { "B", "BACK" } })
   end
   return gui.push(s)
 end
@@ -690,19 +826,23 @@ function O.bracket()
   function s:draw()
     O.frame("PLAYOFFS")
     txt("< " .. T.confs[self.conf] .. " CONFERENCE >", retro.W / 2, 28, "sun", "center")
+    gui.logo(gui.conf(self.conf), 10, 24, 16)
     local alive = {}
     for _, sd in ipairs(po.alive[self.conf]) do alive[sd] = true end
     for i, tid in ipairs(po.seeds[self.conf]) do
-      local y = 34 + i * 12
+      local y = 28 + i * 14
       local out = po.out[tid]
       local c = tid == C.team and "sun" or (alive[i] and "white" or "slate")
-      txt(i, 14, y, "slate")
-      txt(T[tid].city .. " " .. T[tid].name, 28, y, c)
+      txt(i, 12, y, "slate")
+      gui.logo(tid, 22, y - 4, 16, (alive[i] or po.champ == tid) and 1 or 0.45)
+      txt(T[tid].city .. " " .. T[tid].name, 42, y, c)
       txt(L.record(C.teams[tid]), 200, y, c)
       txt(po.champ == tid and "CHAMPIONS" or (out and "OUT: " .. K.ROUNDS[out] or (alive[i] and "ALIVE" or "")), 310, y, po.champ == tid and "lime" or (out and "coral" or "lime"), "right")
     end
-    local y = 134
+    local y = 142
     if po.champ then
+      gui.logo(gui.LEAGUE, retro.W / 2 - 56, y + 22, 32)
+      gui.logo(po.champ, retro.W / 2 + 24, y + 22, 32)
       txt(T[po.champ].city .. " " .. T[po.champ].name .. " ARE CHAMPIONS", retro.W / 2, y, "lime", "center")
       txt(T[po.final.a].abbr .. " " .. po.final.as .. "   " .. T[po.final.h].abbr .. " " .. po.final.hs, retro.W / 2, y + 12, "white", "center")
     else
@@ -878,7 +1018,7 @@ end
 
 -- Entry points. slot is 1..3.
 -- The whole game dresses in the coach's club: plates, headers and wipes take its two colours.
-local function dress()
+dress = function()
   local trim = T[C.team].helmet
   local main = O.accent()
   if trim == main or trim == "night" or trim == "black" or trim == "steel" or trim == "navy" then trim = "white" end
