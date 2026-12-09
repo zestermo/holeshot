@@ -4,11 +4,14 @@ Status as of 2026-12-08. The design documents for the two final games are beside
 
 ## Where things stand
 
-- **Holeshot launcher:** rebuilt as a box-art home screen (shelves by genre, baked fonts and icons, boot splash, sounds, staging-light launch). The latest layout pass has not been run or reviewed on screen. Box art exists for all 18 listed games.
+- **Holeshot launcher:** rebuilt as a box-art home screen (shelves by genre, baked fonts and icons, boot splash, sounds, staging-light launch). The latest layout pass has not been reviewed on screen. Box art exists for all 20 listed games.
 - **Eight games:** Orchard Drop, Conquest, Patience, Doubles, Crate Packer, Last Hand, Hi-Lo Heist, Showdown. Written, with sprites and the motion pass (`lib/juice.lua`).
-- **Shared upgrade for the two final games:** written. `lib/input.lua` has both sticks, L2/R2 and release events; `lib/save.lua` parses saves as data and writes by temp file and rename.
-- **Gridiron Dynasty and Crown & Country:** not started.
-- **Nothing has been run in LÖVE or on the console.** See "Check first" below.
+- **Shared app:** both sticks, L2/R2 and release events; saves parsed as data, written by temp file and rename, with a fall-back to the `.bak` copy when the main file is unreadable. The title and pause menus have an OPTIONS page: music and sound volume in four steps, screen filter, stick dead zone, button layout and screen shake.
+- **Gridiron Dynasty:** the whole career runs. A coach picks one of 32 clubs, a level, a quarter length and one of three save slots, keeps the club's squad or rebuilds every squad in a 32-round fantasy draft, then plays or simulates a 17-game season, a 14-team playoff and an offseason (review, contracts, draft, free agency, training camp) for as many years as he likes. On the field: 11 against 11, a 60-play playbook, passing, running moves, blocking, tackling, kickoffs with live returns, loose-ball fumbles, flags, overtime, slow-motion replays, a kicking meter for every kick and four difficulty levels with an optional adaptive level. Off it: roster, depth chart, training, scouting, trades, finances, seven facilities, weekly events with choices, news, a museum and league history. See "How Gridiron is built" below.
+- **Crown & Country:** the build-order step 2 slice runs: a generated map, isometric view at two zooms, camera and cursor, road and plot painting, housing and farmland that develop on their own, a town hall, wells and granaries, gold, food, population, the 60-tick turn with pause and three speeds, a turn report and one autosave. Build-order step 3 also runs: a new-game screen (nation, world size, land shape, rivals), a generated parchment world map of lands, rival nations with their own economy and wars, orders (recruit, walls, claim, attack, raid), diplomacy and trade, dice battles, world news and offers from rivals. From step 4, research is in: 36 discoveries in six fields across six ages, one studied and four queued, with rivals climbing the ages too; up to six towns sharing one treasury, each founded on a land the player holds and visited from the orders list; governors (Steward, Reeve, Builder) that paint plots, dig wells and raise granaries within a gold limit; food convoys between joined towns; town events with two answers each (ten kinds); eleven milestones and four victories kept in a chronicle; and three save slots. Goods are in: works and market zones that raise lumber camps, quarries, mines, workshops and shops on their own; timber, stone, ore and wares kept in town stores, carried between joined towns by convoy and sold when the stores are full; cottages that need timber and stone to grow into houses. So are six placed services (school, healer, barracks, trade hall, monument, port) and the storehouse, each with upkeep, staff and an effect shown in the town ledger, and governors (now four, with a Foreman) that zone works and raise healers, schools and trade halls. Claude runs it from a harness outside the repository: 15 turns in one town and 13 turns with six governed towns ran without an error, at 170 frames a second or better on a PC. Balance is still rough.
+- **Each has its own look.** A game can name a skin module that takes over the shared title, menus, pause, help, button hints and the cover drawn between screens, and each has two display faces baked by `pixel-art/gamefonts/build.py`. Gridiron's skin (broadcast plates in the club's colours, scoreboard, play sheet, banners, whistle wipe) covers every screen. Crown's skin (parchment, rods, ink, seals, scroll wipe) covers the shell, and `crown/paper.lua` puts every town and world-map panel on the same parchment with a sliding seal marker.
+- **Both are registered** in the shared app and the launcher, with launch scripts and box art.
+- **Run on a PC, not yet on the console.** Both games have been launched and driven by script in LÖVE 11.5 on Windows: every Gridiron office screen, a week played through the real menus, a full season and offseason, 20 simulated seasons in a row (no illegal rosters, every match ends, the save reloads), a fantasy draft from first pick to last, and 49 whole matches played by a scripted player at the four levels. Nothing has been run on the console itself. See "Check on the console" below.
 
 ## The console
 
@@ -36,11 +39,68 @@ The product is called Holeshot, after the drag-racing term for winning off the l
 - **Saves:** three career slots plus autosave per game, named like `gridiron_slot1`.
 - **Model:** both games are built with Claude Fable.
 
+## How Gridiron is built
+
+`games/gridiron.lua` is a thin router. Everything else is in `gridiron/`:
+
+- `skin.lua`: the game's look. It restyles the shared shell (title, menus, pause, help, hints, the whistle wipe) and gives the other modules their pieces: leaning plates, boards and the two display faces. `skin.colors` is set to the coach's club colours when a career opens.
+- `gui.lua`: a stack of screens and the shared widgets (lists, tabs, dialogs, club badges, player portraits). Changing screen slides the new one in behind a streak of the club colours; the lit row of every list is a plate on a spring.
+- `office.lua` and `front.lua`: every screen off the field. `office.lua` has the hub, game day, standings, schedule, playoffs, leaders, scouting, training, news and the weekly event dialog; `front.lua` adds roster, depth chart, contracts, free agents, trades, finances, facilities, playbook, museum, settings, the offseason and the save slots.
+- `match.lua`: one match as a state machine (huddle, pre-snap, live play, after the play, conversion, kick, kickoff return, replay, the opponent's drive, final). `sim.lua` is the live play, the kickoff return, the loose ball and the replay's stored frames. `kick.lua` is the kicking meter (field goals, extra points, punts and kickoffs). `field.lua` draws the ground, the stand, the weather and the midfield badge.
+- `drive.lua`: the play-by-play model for the opponent's drives and for every simulated game.
+- `career.lua`, `league.lua`, `players.lua`, `schedule.lua`, `teams.lua`, `names.lua`, `playbook.lua`, `events.lua`: the franchise data and rules.
+
+Decisions made while building it:
+
+- **Season:** 17 games in 17 weeks, no bye weeks. Seven clubs from each conference reach the playoffs; the top seed sits out the first round.
+- **Simulated games** use the career's quarter length, so a simulated score is comparable to a played one.
+- **Trades** are players for players. Draft picks are not traded.
+- **Player ids are never reused in a season.** A player who leaves keeps a blank record until the offseason frees his number, so old statistics cannot point at the wrong man.
+- **Money:** the salary cap (100 units) and the club's cash are separate. Cash pays for facilities only, and a club that runs out is bailed out by the league at a cost in fans.
+- **Adaptive level:** looks at the last five results, moves between matches only, stays within 10% either way, and can be switched off or reset under SETTINGS.
+- **Weather and crowd** are fixed by the career's seed for each game, so reloading does not change them. Rain and snow make passes a little less accurate.
+- **Traits** come with some players and are earned by others at the end of a season (most interceptions, best long-ball receiver, award winners, the champions' passer). Nobody carries more than two.
+- **Events** are stored on the career until answered, so quitting cannot dodge one.
+- **Kickoffs:** when the coach's club receives, the return is played on the field. When it kicks off, the power meter decides where the other side starts (between its 10 and its 48). A kick downed in the end zone comes out to the 25.
+- **Flags in live play** are called by the match, not by the players' movement: false start and offside before the snap (5 yards), holding on a gain of 4 or more (10 yards, the play is wiped out), pass interference on a broken-up pass and roughing on a sack (15 yards and a first down). A careless offensive line is flagged more. No flag moves the ball more than half the distance to the goal line, and none is called on a two-point try. Flags are never declined.
+- **Fumbles:** the ball comes loose and skips away; the D-pad steers the nearest team-mate to it and the first man of either side to reach it has it. Out of bounds it stays with the side that lost it. Nobody runs with a recovered fumble.
+- **Overtime:** each side gets the ball once, then the next score wins. A regular-season game still level after one extra quarter is a draw; a playoff goes on until there is a winner.
+- **Replays** keep 30 frames a second of the last nine seconds of a play. Every touchdown is shown again at about half speed before the conversion, and Y on any result banner shows that play again. A skips.
+- **Fantasy draft:** every rostered player goes into one pool and the 32 clubs pick in a snake order. The other clubs' picks tick past between the coach's turns (A hurries them); the scouts can make one pick or all of them. The career is saved each time the coach's turn comes, and a career saved mid-draft reopens in the draft.
+- **Levels**, measured with a scripted player who reads the open receiver and steers away from tacklers, as Portland (a below-average club) over seven two-minute-quarter matches each: ROOKIE 7 wins, average 36 to 12; PRO 6 wins, 21 to 11; ALL-STAR 4 wins, 20 to 10; LEGEND 3 wins, 13 to 13. A person has not been measured.
+
+Still simplified in Gridiron:
+
+- The other side's kickoff returns, punts and kicks at goal are rolled, not played.
+- The free kick after a safety is not played: the other side starts on its 40.
+- A flag is always accepted, and there is no challenge or review.
+- A resumed match restarts from the last dead ball or kickoff.
+
+## Provisional choices in the Crown slice
+
+- The map is flat: no elevation, bridges, tunnels or reclamation yet.
+- Four zones: housing, farmland, works and market. What a works plot becomes depends on the land: a lumber camp within two tiles of forest, a quarry or mine within two of rock, otherwise a workshop, and never more workshops than the camps and mines (or the stores) can supply. One shop opens for every 30 people.
+- Fields are staffed first, up to 105% of what the town eats; only the hands left over work in works, shops and services. A service short of the good it uses runs at half strength.
+- Goods have no world market yet: a full store sells the overflow at a fixed price, and convoys move at most 20 of a good a turn to a joined town that is short.
+- A well covers a plain six-tile radius, not road distance.
+- The treasury stops at zero instead of going into debt.
+- Select switches between the town and the world map; the turn is finished from the build list or the orders list.
+- Orders are given at any time in a turn and carried out when its 60 ticks are done; there is no separate orders phase.
+- The capital cannot be annexed: if it falls it is sacked (40% of the treasury) and a six-turn truce follows. A rival that loses its capital moves it, or falls when it has no land left.
+- Rival attacks are settled at once and reported as news; only the player's own attacks are played as dice battles.
+- Combat modifiers: hills and mountains add 1 to the defender's best die; forest, mountains and walls let the defender roll a low die again; walls of level 2 or more add another 1; an attacker by sea or cut off from the capital loses 1.
+- Outlying lands pay a flat yield until a town is founded on them (150 gold, six towns at most). An ally does not pull the player into its wars. No fog of war, events or victory conditions yet.
+- Three save slots (`crown_auto`, `crown_slot2`, `crown_slot3`); Continue opens the one last used first.
+- Still missing against the design document: elevation and bridges, health, education and safety as town stats with overlays, the tutorial and alert inbox, per-age art and music. The full list is kept by the Crown session.
+
 ## Still open
 
-- Gridiron: kicking controls (field goals, punts, kickoffs, returns), penalty scope, overtime details.
-- Crown: bridge and tunnel rules, combat modifier maths, victory thresholds.
-- Whether headless simulation runs for balance are done by Claude or by Zach. Default: Zach runs all checks.
+- Gridiron: nothing from the design document is left unbuilt. What it still needs is a person playing it on the console: the feel of the four levels, the speed of the kicking meter, and the frame rate.
+- Crown: bridge and tunnel rules, victory thresholds, rival, treasury and goods balance.
+
+## How the games are checked
+
+Claude launches the games in LÖVE and drives them with scripted button presses, takes screenshots and reads them, and runs headless seasons for balance. The scripts and the harness are kept outside the repository. Nothing in the repository is a test.
 
 ## Build order
 
@@ -49,11 +109,14 @@ The product is called Holeshot, after the drag-racing term for winning off the l
 3. Gridiron franchise and league; Crown world map, rivals and combat.
 4. Content and polish for both.
 
-Steps 1 and 2 are independent and can be built in parallel.
+Steps 1 and 2 are done. Gridiron's halves of steps 3 and 4 are done, short of play on the console. Crown's half of step 3 is done and has been run (setup, world map, orders, an attack and dice battle, quit and continue). Crown's half of step 4 is under way: research, towns, governors, events, victories, goods and services are in; town stats with overlays, the alert inbox and the tutorial come next.
 
-## Check first
+## Check on the console
 
+- Gridiron Dynasty: `love holeshotgames/app gridiron`. Start a career (try the fantasy draft once), play a match (a kickoff return, a pass, a run with the moves on L2, R2 and Y, a field goal on the meter, a punt, a replay with Y on a result banner), then quit mid-match and continue. Simulate a few weeks from GAME DAY with X. Tuning numbers are at the top of `gridiron/sim.lua`, `gridiron/drive.lua` and `gridiron/match.lua` (`M.DIFFS`).
+- Crown & Country: `love holeshotgames/app crown`. X opens the build list; hold A and move to paint roads and plots. R2 starts time; Select finishes the turn. Quit mid-turn and after a turn, then continue. Paint Works and Market plots and watch camps, mines, workshops and shops appear; the town ledger has Stores and Services pages (A turns the page). Tuning numbers are in `crown/data.lua`.
+- Frame rate in a Gridiron match and in Crown's close zoom.
 - One older game: menus, movement and high scores after the input and save rewrite.
 - L2/R2 on the console. They are read as trigger axes, which depends on the console's button mapping.
 - The glint and swirl shaders on the console's graphics chip.
-- A/B orientation (`nintendo_layout` in `holeshotgames/app/settings.lua` and `holeshot/hq/config.lua`).
+- A/B orientation: OPTIONS has BUTTONS (as printed, or swapped); the defaults are `nintendo_layout` in `holeshotgames/app/settings.lua` and `holeshot/hq/config.lua`.

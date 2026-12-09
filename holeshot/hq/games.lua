@@ -11,6 +11,8 @@ return {
     { id = "patience", title = "Patience", port = "Patience.sh", genre = "Cards", original = true, note = "Klondike solitaire" },
     { id = "doubles", title = "Doubles", port = "Doubles.sh", genre = "Puzzle", original = true, note = "Slide and double the number tiles" },
     { id = "crate-packer", title = "Crate Packer", port = "Crate Packer.sh", genre = "Puzzle", original = true, note = "Fill rows to clear the dock" },
+    { id = "gridiron-dynasty", title = "Gridiron Dynasty", port = "Gridiron Dynasty.sh", genre = "Sports", original = true, note = "Call the plays and throw the passes" },
+    { id = "crown-and-country", title = "Crown & Country", port = "Crown & Country.sh", genre = "Simulation", original = true, note = "Raise a city from its first farms" },
 
     { id = "unciv", title = "Unciv", port = "Unciv.sh", genre = "Strategy", note = "Build an empire, one turn at a time" },
     { id = "freeciv", title = "FreeCiv", port = "FreeCiv.sh", genre = "Strategy", note = "Classic turn-based empire building" },
