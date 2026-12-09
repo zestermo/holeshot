@@ -12,7 +12,9 @@ local function ser(v, out)
   else
     assert(t == "table", "Can't save a " .. t)
     out[#out + 1] = "{"
-    local n = #v
+    -- Count the unbroken run from 1 by hand: # may overshoot on a table with gaps, and a gap cannot be written.
+    local n = 0
+    while v[n + 1] ~= nil do n = n + 1 end
     for i = 1, n do
       ser(v[i], out)
       out[#out + 1] = ","
@@ -114,12 +116,22 @@ function save.exists(ns)
   return love.filesystem.getInfo(ns .. ".lua") ~= nil or love.filesystem.getInfo(ns .. ".bak") ~= nil
 end
 
+local function readFile(file)
+  if not love.filesystem.getInfo(file) then return nil end
+  local ok, data = pcall(function() return parse(assert(love.filesystem.read(file))) end)
+  if ok and type(data) == "table" then return data end
+  return nil, data
+end
+
+-- Only the backup exists when power was cut between the two renames in save.store; and if the newest file
+-- cannot be read, the save before it is used instead.
 function save.load(ns)
-  local file = ns .. ".lua"
-  -- Only the backup exists when power was cut between the two renames in save.store.
-  if not love.filesystem.getInfo(file) then file = ns .. ".bak" end
-  if not love.filesystem.getInfo(file) then return {} end
-  return parse(assert(love.filesystem.read(file)))
+  local data, err = readFile(ns .. ".lua")
+  if data then return data end
+  local old = readFile(ns .. ".bak")
+  if old then return old end
+  assert(not err, err)
+  return {}
 end
 
 -- Writes beside the old save and swaps it in by rename, so a power cut never leaves a half-written file.

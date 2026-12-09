@@ -3,6 +3,7 @@ local sfx = {}
 local RATE = 22050
 local sources = {}
 local enabled = true
+local volume, musicVolume = 1, 1
 local tracks = {}
 local musicSrc, musicName
 
@@ -59,6 +60,13 @@ local PRESETS = {
   win = { wave = "square", f = 523, dur = 0.8, vol = 0.15, duty = 0.25, arp = semis(0, 4, 7, 12, 7, 12, 16, 24), curve = 0.4 },
   lose = { wave = "square", f = 392, dur = 0.7, vol = 0.15, arp = semis(0, -1, -3, -5, -7, -12), curve = 0.5 },
   drum = { wave = "noise", f = 400, dur = 0.1, vol = 0.25 },
+  whistle = { wave = "square", f = 2350, f2 = 2150, dur = 0.38, vol = 0.09, curve = 0.35 },
+  kick = { wave = "tri", f = 190, f2 = 60, dur = 0.14, vol = 0.45 },
+  crowd = { wave = "noise", f = 1500, f2 = 800, dur = 1.3, vol = 0.14, curve = 0.7 },
+  groan = { wave = "noise", f = 500, f2 = 260, dur = 0.9, vol = 0.12, curve = 0.9 },
+  horn = { wave = "saw", f = 196, dur = 0.7, vol = 0.12, curve = 0.3 },
+  snap = { wave = "noise", f = 3200, dur = 0.035, vol = 0.2 },
+  catch = { wave = "tri", f = 520, f2 = 380, dur = 0.06, vol = 0.3 },
 }
 
 -- Each token is an eighth note: a note like C5 or F#3, "-" holds the previous note, "." is a rest.
@@ -76,6 +84,14 @@ local TRACKS = {
       .. "D5 - - A4 D5 - F5 - G5 - F5 - E5 - D5 - C5 - E5 - A4 - C#5 - D5 - - - - - . .",
     bass = "D3 . D3 . A2 . A2 . C3 . C3 . A2 . A2 . F2 . F2 . C3 . C3 . A2 . A2 . C3 . C3 . "
       .. "D3 . D3 . A2 . A2 . G2 . G2 . G2 . G2 . A2 . A2 . A2 . A2 . D3 . A2 . D3 - - .",
+  },
+  -- Game day: a brass-band fight song.
+  kickoff = {
+    bpm = 132, hats = true,
+    lead = "G4 - B4 D5 G5 - D5 - E5 - D5 B4 D5 - - . C5 - E5 G5 C6 - B5 A5 B5 - A5 G5 A5 - - . "
+      .. "G4 - B4 D5 G5 - D5 - E5 - F#5 G5 A5 - - . B5 - A5 G5 E5 - F#5 - G5 - - - - - . .",
+    bass = "G2 . D3 . G2 . D3 . C3 . G2 . G2 . D3 . C3 . G3 . C3 . G3 . D3 . A2 . D3 . D3 . "
+      .. "G2 . D3 . G2 . D3 . C3 . G2 . D3 . D3 . E3 . B2 . C3 . D3 . G2 . D3 . G2 - - .",
   },
   calm = {
     bpm = 88,
@@ -162,7 +178,18 @@ function sfx.play(name, pitch)
   if not enabled then return end
   local s = assert(sources[name], "Unknown sound: " .. name):clone()
   s:setPitch(pitch or 1)
+  s:setVolume(volume)
   s:play()
+end
+
+-- Both volumes run 0..1.
+function sfx.setVolume(v)
+  volume = v
+end
+
+function sfx.setMusicVolume(v)
+  musicVolume = v
+  if musicSrc then musicSrc:setVolume(0.6 * v) end
 end
 
 function sfx.setEnabled(on)
@@ -179,7 +206,7 @@ function sfx.music(name)
   end
   musicSrc = tracks[name]
   musicSrc:setLooping(true)
-  musicSrc:setVolume(0.6)
+  musicSrc:setVolume(0.6 * musicVolume)
   musicSrc:play()
 end
 

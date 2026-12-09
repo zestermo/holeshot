@@ -42,6 +42,7 @@ function retro.init()
   love.graphics.setLineWidth(1)
   canvas = love.graphics.newCanvas(retro.W * retro.SS, retro.H * retro.SS)
   retro.font = font.build()
+  retro.capsFont = retro.font
   shader = love.graphics.newShader(CRT)
   shader:send("texel", { 1 / retro.W, 1 / retro.H })
   local d = love.image.newImageData(2, 2)
@@ -137,14 +138,62 @@ function retro.panel(x, y, w, h, style)
   retro.rect(x + w - 2, y + 1, 1, h - 2, p.lo)
 end
 
+-- Text is upper-cased unless the game asked for mixed case with retro.setFace(true).
+function retro.setFace(mixed)
+  retro.mixed = mixed and true or false
+  if mixed then retro.mixedFont = retro.mixedFont or font.build(true) end
+  retro.font = mixed and retro.mixedFont or retro.capsFont
+end
+
+function retro.caps(s)
+  s = tostring(s)
+  return retro.mixed and s or s:upper()
+end
+
 function retro.width(s, scale)
-  return retro.font:getWidth(tostring(s):upper()) * (scale or 1)
+  return retro.font:getWidth(retro.caps(s)) * (scale or 1)
+end
+
+-- Display lettering (see font.display). o: c colour, a alpha, s scale, align, r rotation about the text's centre.
+local function displayString(f, s)
+  s = tostring(s)
+  if not f.mixed then s = s:upper() end
+  return (s:gsub(".", function(ch) return f.has[ch] and ch or " " end))
+end
+
+function retro.displayWidth(face, s, scale)
+  local f = font.display(face)
+  return f.font:getWidth(displayString(f, s)) * (scale or 1)
+end
+
+function retro.display(face, s, x, y, o)
+  o = o or {}
+  local f = font.display(face)
+  s = displayString(f, s)
+  local sc = o.s or 1
+  local w = f.font:getWidth(s)
+  local ox = o.align == "center" and w / 2 or (o.align == "right" and w or 0)
+  retro.color(o.c or "white", o.a)
+  love.graphics.setFont(f.font)
+  if o.r then
+    love.graphics.print(s, x - (ox - w / 2) * sc, y + f.height * sc / 2, o.r, sc, sc, w / 2, f.height / 2)
+  else
+    love.graphics.print(s, math.floor(x), math.floor(y), 0, sc, sc, ox, 0)
+  end
+  love.graphics.setFont(retro.font)
+  return w * sc
+end
+
+-- Limits drawing to a box given in 320x240 units; call with no arguments to lift it.
+function retro.clip(x, y, w, h)
+  if not x then return love.graphics.setScissor() end
+  love.graphics.setScissor(x * retro.SS, y * retro.SS, math.max(0, w * retro.SS), math.max(0, h * retro.SS))
 end
 
 -- o: c colour, a alpha, s scale, align "left"|"center"|"right", shadow true or colour name.
 function retro.text(s, x, y, o)
   o = o or {}
-  s = tostring(s):upper()
+  s = retro.caps(s)
   local sc = o.s or 1
   local w = retro.font:getWidth(s) * sc
   if o.align == "center" then x = x - w / 2 elseif o.align == "right" then x = x - w end
@@ -159,7 +208,7 @@ function retro.text(s, x, y, o)
 end
 
 function retro.wrap(s, width, scale)
-  local _, lines = retro.font:getWrap(tostring(s):upper(), width / (scale or 1))
+  local _, lines = retro.font:getWrap(retro.caps(s), width / (scale or 1))
   return lines
 end
 

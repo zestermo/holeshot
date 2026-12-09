@@ -32,6 +32,15 @@ end
 for b, a in pairs(padMap) do buttonsFor[a] = b end
 for b, a in pairs(padDir) do buttonsFor[a] = b end
 
+-- Which face buttons mean A, B, X and Y: by the letters printed on the console (true) or by position (false).
+function input.setLayout(printed)
+  local m = printed and { b = "a", a = "b", y = "x", x = "y" } or { a = "a", b = "b", x = "x", y = "y" }
+  for b, a in pairs(m) do
+    padMap[b] = a
+    buttonsFor[a] = b
+  end
+end
+
 local function refresh()
   pads = {}
   for _, j in ipairs(love.joystick.getJoysticks()) do

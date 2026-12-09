@@ -27,12 +27,15 @@ function fx.popup(text, x, y, color, scale)
   }
 end
 
+-- fx.level scales screen shake and flashes: 1 is full, 0 turns shake off and leaves only a faint flash.
+fx.level = 1
+
 function fx.flash(color, alpha)
-  fx.flashes[#fx.flashes + 1] = { c = color or "white", a = alpha or 0.5, t = 0 }
+  fx.flashes[#fx.flashes + 1] = { c = color or "white", a = (alpha or 0.5) * (0.25 + 0.75 * fx.level), t = 0 }
 end
 
 function fx.shake(amount)
-  fx.shakeAmt = math.max(fx.shakeAmt, amount)
+  fx.shakeAmt = math.max(fx.shakeAmt, amount * fx.level)
 end
 
 function fx.update(dt)

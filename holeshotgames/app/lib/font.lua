@@ -64,15 +64,49 @@ local G = {
   ["~"] = "..#..|..#..|..#..|..#..|#.#.#|.###.|..#..",
 }
 
+-- Lower case, for games that print mixed case (retro.setFace). Same width as the capitals, so layouts never
+-- change; the mixed font is two rows taller so that g, j, p, q and y can hang below the line.
+local LOWER = {
+  a = ".....|.....|.###.|....#|.####|#...#|.####",
+  b = "#....|#....|#.##.|##..#|#...#|#...#|####.",
+  c = ".....|.....|.###.|#....|#....|#...#|.###.",
+  d = "....#|....#|.##.#|#..##|#...#|#...#|.####",
+  e = ".....|.....|.###.|#...#|#####|#....|.###.",
+  f = "..##.|.#..#|.#...|###..|.#...|.#...|.#...",
+  g = ".....|.....|.####|#...#|#...#|#...#|.####|....#|.###.",
+  h = "#....|#....|#.##.|##..#|#...#|#...#|#...#",
+  i = "..#..|.....|.##..|..#..|..#..|..#..|.###.",
+  j = "...#.|.....|..##.|...#.|...#.|...#.|...#.|#..#.|.##..",
+  k = "#....|#....|#..#.|#.#..|##...|#.#..|#..#.",
+  l = ".##..|..#..|..#..|..#..|..#..|..#..|.###.",
+  m = ".....|.....|##.#.|#.#.#|#.#.#|#...#|#...#",
+  n = ".....|.....|#.##.|##..#|#...#|#...#|#...#",
+  o = ".....|.....|.###.|#...#|#...#|#...#|.###.",
+  p = ".....|.....|####.|#...#|#...#|#...#|####.|#....|#....",
+  q = ".....|.....|.####|#...#|#...#|#...#|.####|....#|....#",
+  r = ".....|.....|#.##.|##..#|#....|#....|#....",
+  s = ".....|.....|.####|#....|.###.|....#|####.",
+  t = ".#...|.#...|###..|.#...|.#...|.#..#|..##.",
+  u = ".....|.....|#...#|#...#|#...#|#..##|.##.#",
+  v = ".....|.....|#...#|#...#|#...#|.#.#.|..#..",
+  w = ".....|.....|#...#|#...#|#.#.#|#.#.#|.#.#.",
+  x = ".....|.....|#...#|.#.#.|..#..|.#.#.|#...#",
+  y = ".....|.....|#...#|#...#|#...#|#...#|.####|....#|.###.",
+  z = ".....|.....|#####|...#.|..#..|.#...|#####",
+}
+for ch, rows in pairs(LOWER) do G[ch] = rows end
+
 local ORDER = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;!?'\"-+/()%&*#<>=_[]$^~"
 
 local font = {}
 
 -- Text is upper-cased before printing; ^ and ~ draw as up and down arrows.
-function font.build()
+function font.build(mixed)
+  local ORDER = mixed and (ORDER .. "abcdefghijklmnopqrstuvwxyz") or ORDER
   local n = #ORDER
-  local data = love.image.newImageData(1 + n * 7, 7)
-  for row = 0, 6 do data:setPixel(0, row, 1, 0, 1, 1) end
+  local tall = mixed and 9 or 7
+  local data = love.image.newImageData(1 + n * 7, tall)
+  for row = 0, tall - 1 do data:setPixel(0, row, 1, 0, 1, 1) end
   for i = 1, n do
     local ch = ORDER:sub(i, i)
     local rows = assert(G[ch], "Missing glyph for " .. ch)
@@ -85,12 +119,27 @@ function font.build()
       end
       r = r + 1
     end
-    assert(r == 7, "Glyph " .. ch .. " needs 7 rows")
-    for row = 0, 6 do data:setPixel(x0 + 6, row, 1, 0, 1, 1) end
+    assert(r == 7 or (mixed and r == 9), "Glyph " .. ch .. " needs 7 rows")
+    for row = 0, tall - 1 do data:setPixel(x0 + 6, row, 1, 0, 1, 1) end
   end
   local f = love.graphics.newImageFont(data, ORDER)
-  f:setLineHeight(1.5)
+  f:setLineHeight(mixed and 10 / 9 or 1.5)
   return f
+end
+
+-- Display lettering baked by pixel-art/gamefonts/build.py: "gridiron_big", "gridiron_head", "crown_big", "crown_head".
+-- Returns { font, height, mixed, has = set of the characters it can draw }.
+local faces = {}
+function font.display(name)
+  if not faces[name] then
+    local meta = assert(require("assets.fonts")[name], "Unknown display font: " .. name)
+    local f = love.graphics.newImageFont("assets/font_" .. name .. ".png", meta.glyphs, meta.spacing)
+    f:setFilter("nearest", "nearest")
+    local has = {}
+    for i = 1, #meta.glyphs do has[meta.glyphs:sub(i, i)] = true end
+    faces[name] = { font = f, height = meta.height, mixed = meta.mixed, has = has }
+  end
+  return faces[name]
 end
 
 return font

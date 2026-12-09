@@ -81,6 +81,7 @@ end
 
 -- Draws a button hint like "A PLAY   B BACK" with each button letter in a coloured chip that gently bobs.
 function ui.hints(list, x, y, align)
+  if ui.skin and ui.skin.hints then return ui.skin.hints(list, x, y, align) end
   local parts, total = {}, 0
   for _, h in ipairs(list) do
     local w = retro.width(h[2]) + 13

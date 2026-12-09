@@ -181,7 +181,7 @@ end
 -- Centred text with rotation and any scale. o: s, r, c, a, shadow, glint (seed).
 function juice.text(s, cx, cy, o)
   o = o or {}
-  s = tostring(s):upper()
+  s = retro.caps(s)
   local sc = o.s or 1
   local w, h = retro.font:getWidth(s), retro.font:getHeight()
   if o.shadow then
@@ -202,7 +202,7 @@ end
 -- Each letter bobs and rocks on its own phase. cx is the centre, y the top. o: s, c, a, shadow, amp, rot, speed, glint.
 function juice.wave(s, cx, y, o)
   o = o or {}
-  s = tostring(s):upper()
+  s = retro.caps(s)
   local sc = o.s or 1
   local t = love.timer.getTime() * (o.speed or 3)
   local x = cx - retro.font:getWidth(s) * sc / 2
