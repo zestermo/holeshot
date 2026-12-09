@@ -5,12 +5,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-# Club emblems for Gridiron Dynasty: one for each of the 32 clubs, one for the league and one for each conference.
+# Club emblems for Gridiron Dynasty: one for each of the 32 clubs, one for the league and one for each conference
+# (1 to 35), then 16 spares a founded club can wear (36 to 51): the nine emblems clubs used to wear and seven more
+# animals.
 # Every emblem is a small illustration described in shapes on a -1..1 square, painted in layers with a key line
 # round each one, and rasterised once for every size the game uses (96, 48, 32 and 16 pixels), so no size is a
 # scaled copy of another. The small sizes leave out the detail the big ones carry.
 # Run: python pixel-art/gridiron/logos.py           (writes assets/gridiron_logos.png and .lua, and a preview here)
-#      python pixel-art/gridiron/logos.py PDX SEA   (draws only those in the preview and writes no assets)
+#      python pixel-art/gridiron/logos.py PDX OWLS  (draws only those, on a working sheet here, and writes no assets)
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parents[1] / "holeshotgames" / "app" / "assets"
 SIZES = (96, 48, 32, 16)
@@ -335,7 +337,7 @@ def squalls(g):
         g.p("slate", g.box(-1, -0.04, 1, 0.2), 0, clip=cloud)
 
 
-@mark("SDG")
+@mark("SWELLS")
 def swells(g):
     # A wave standing up and curling under the afternoon sun.
     back = g.disc(0, 0, 0.92)
@@ -354,7 +356,7 @@ def swells(g):
         g.p("W", g.curve([(-0.9, 0.6), (-0.5, 0.54), (-0.1, 0.62), (0.3, 0.54), (0.9, 0.62)], 0.07), 0, clip=back)
 
 
-@mark("LAX")
+@mark("MARQUEE")
 def marquee(g):
     # A theatre sign on opening night: a star in a ring of bulbs.
     if g.mid:
@@ -371,7 +373,7 @@ def marquee(g):
         g.p("sun", g.star(0, 0.16, 0.3, 0.125), 0)
 
 
-@mark("DEN")
+@mark("PROSPECTORS")
 def prospectors(g):
     # Pick and shovel crossed under the front range, and what they came for.
     back = g.disc(0, 0, 0.9)
@@ -521,7 +523,7 @@ def gushers(g):
         g.p("slate", g.arc(0, -0.82, 0.14, 0.05, 190, 280) | g.arc(-0.28, -0.74, 0.11, 0.05, 190, 270), 0)
 
 
-@mark("ABQ")
+@mark("DUSTERS")
 def dusters(g):
     # A crop duster coming straight at you, low over the mesa.
     g.p("A", g.disc(0, 0, 0.9))
@@ -641,7 +643,7 @@ def foundry(g):
         g.p("W", g.star(-0.14, 0.0, 0.13, 0.05, 6), 0)
 
 
-@mark("CLE")
+@mark("FORGE")
 def forge(g):
     # Tongs lifting a white-hot bar out of the fire.
     g.p("B", shield(g))
@@ -771,7 +773,7 @@ def copperheads(g):
         g.p("A-", head.seg((-0.16, 0.0), (0.02, 0.0), 0.08), 0)
 
 
-@mark("ATL")
+@mark("HEATWAVE")
 def heatwave(g):
     # The sun in July, and it knows it.
     long, short = g.none(), g.none()
@@ -793,7 +795,7 @@ def heatwave(g):
         g.p("K", g.arc(0, 0.12, 0.26, 0.055, 30, 150), 0)
 
 
-@mark("MIA")
+@mark("TIDES")
 def tides(g):
     # A sailfish clearing the water at high tide.
     back = g.disc(0, 0, 0.9)
@@ -819,7 +821,7 @@ def tides(g):
         g.p("W", g.disc(0.46, -0.36, 0.045), 0)
 
 
-@mark("NSH")
+@mark("STRINGS")
 def strings(g):
     # A flat-top guitar on a pick.
     pick = [(-0.9, -0.62), (0, -0.92), (0.9, -0.62), (0.62, 0.3), (0, 0.98), (-0.62, 0.3)]
@@ -897,7 +899,7 @@ def riverboats(g):
     g.p("W", g.disc(-0.62, 0.34, 0.07), 0)
 
 
-@mark("MEM")
+@mark("BLUESMEN")
 def bluesmen(g):
     # A tenor horn on Beale Street after midnight.
     g.p("A", g.disc(0, 0, 0.92))
@@ -929,6 +931,390 @@ def krewe(g):
     if g.mid:
         g.p("B", g.poly([(0, -0.16), (0.08, -0.04), (0, 0.08), (-0.08, -0.04)]), 0.6)
         g.p("gold", g.both(lambda v: v.curve([(-0.84, 0.14), (-0.96, 0.44), (-0.8, 0.7), (-0.9, 0.92)], 0.06)), 0.6)
+
+
+# ---- the animals
+@mark("ABQ")
+def roadrunners(g):
+    # A roadrunner flat out across the mesa, crest up and tail streaming.
+    back = g.disc(0, 0, 0.9)
+    g.p("A", back)
+    if g.mid:
+        g.p("A+", g.disc(0, 0, 0.72), 0)
+    g.p("A-", g.box(-1, 0.66, 1, 1), 0.7, clip=back)
+    if g.mid:
+        g.p("C", g.disc(-0.66, 0.62, 0.1) | g.disc(-0.48, 0.66, 0.07) | g.disc(-0.8, 0.54, 0.06), 0.6)
+    g.p("B-", g.poly([(-0.26, -0.1), (-0.94, -0.52), (-0.99, -0.36), (-0.8, -0.3), (-0.88, -0.16), (-0.28, 0.16)]))
+    legs = (g.seg((0.04, 0.2), (0.32, 0.4), 0.08) | g.seg((0.32, 0.4), (0.24, 0.66), 0.06) | g.seg((0.24, 0.66), (0.44, 0.68), 0.06)
+            | g.seg((-0.1, 0.2), (-0.36, 0.42), 0.08) | g.seg((-0.36, 0.42), (-0.62, 0.36), 0.06) | g.seg((-0.62, 0.36), (-0.7, 0.5), 0.06))
+    g.p("bark", legs, 0.7)
+    g.p("bark", g.poly([(0.7, -0.56), (0.99, -0.45), (0.7, -0.38)]), 0.7)
+    g.p("B-", g.poly([(0.54, -0.58), (0.3, -0.94), (0.4, -0.62), (0.12, -0.76), (0.36, -0.46)]), 0.7)
+    body = g.oval(-0.04, 0.06, 0.4, 0.23, -12)
+    g.p("B", body | g.curve([(0.2, -0.02), (0.4, -0.2), (0.52, -0.42)], 0.24, 0.18) | g.oval(0.56, -0.46, 0.2, 0.15, -10))
+    g.p("C", g.oval(0.02, 0.22, 0.36, 0.14, -12), 0, clip=body)
+    if g.mid:
+        g.p("B-", g.blob([(-0.34, -0.04), (0.04, -0.12), (0.2, 0.0), (-0.08, 0.12), (-0.36, 0.1)]), 0)
+        g.p("W", g.disc(0.6, -0.5, 0.07), 0)
+        g.p("K", g.disc(0.62, -0.5, 0.035), 0)
+
+
+@mark("SDG")
+def stingrays(g):
+    # A stingray gliding over the sand flats, seen from above.
+    back = g.disc(0, 0, 0.92)
+    g.p("A", back)
+    if g.mid:
+        g.p("A-", g.ring(0, 0, 0.84, 0.06), 0)
+    v = g.at(0.06, -0.06, 1, 28)
+    g.p("B-", v.curve([(0, 0.3), (0.05, 0.6), (-0.1, 0.84), (-0.36, 0.98)], 0.11, 0.03))
+    wings = v.blob([(0, -0.66), (0.24, -0.42), (0.6, -0.22), (0.92, 0.06), (0.5, 0.2), (0.2, 0.4), (0, 0.46), (-0.2, 0.4), (-0.5, 0.2),
+                    (-0.92, 0.06), (-0.6, -0.22), (-0.24, -0.42)])
+    g.p("B", wings)
+    g.p("B-", v.blob([(0, -0.5), (0.19, -0.2), (0.15, 0.2), (0, 0.42), (-0.15, 0.2), (-0.19, -0.2)]), 0, clip=wings)
+    if g.mid:
+        g.p("K", v.both(lambda u: u.oval(-0.12, -0.32, 0.05, 0.075)), 0)
+    if g.big:
+        g.p("W", v.both(lambda u: u.disc(-0.5, 0.02, 0.05) | u.disc(-0.36, -0.12, 0.04) | u.disc(-0.34, 0.14, 0.04) | u.disc(-0.66, 0.04, 0.035)), 0)
+
+
+@mark("MIA")
+def barracudas(g):
+    # A barracuda on the hunt: all jaw.
+    back = g.disc(0, 0, 0.9)
+    g.p("A", back)
+    if g.mid:
+        g.p("A-", g.ring(0, 0, 0.82, 0.06), 0)
+    v = g.at(0.02, 0.02, 0.94, -24)
+    g.p("B", v.poly([(-0.6, 0), (-0.98, -0.36), (-0.82, 0), (-0.98, 0.36)])
+        | v.poly([(0.16, -0.16), (0.0, -0.46), (-0.14, -0.14)]) | v.poly([(-0.3, -0.14), (-0.44, -0.38), (-0.5, -0.1)])
+        | v.poly([(0.1, 0.14), (-0.04, 0.42), (-0.12, 0.12)]) | v.poly([(-0.3, 0.12), (-0.44, 0.34), (-0.5, 0.08)]))
+    body = v.blob([(-0.66, -0.07), (-0.3, -0.19), (0.2, -0.21), (0.6, -0.15), (0.94, -0.05), (1.0, 0.06), (0.62, 0.17), (0.2, 0.2),
+                   (-0.3, 0.15), (-0.66, 0.07)])
+    g.p("silver", body)
+    g.p("W", v.blob([(0.44, 0.08), (0.1, 0.03), (-0.66, 0.02), (-0.66, 0.2), (0.3, 0.24)]), 0, clip=body)
+    if g.mid:
+        bars = g.none()
+        for x in (-0.44, -0.26, -0.08, 0.1, 0.28):
+            bars |= v.seg((x, -0.24), (x - 0.07, -0.04), 0.06)
+        g.p("slate", bars, 0, clip=body)
+    g.p("K", v.poly([(0.46, 0.05), (0.97, -0.03), (0.99, 0.08)]), 0)
+    if g.big:
+        teeth = g.none()
+        for x in (0.62, 0.74, 0.86):
+            teeth |= v.poly([(x - 0.035, -0.01), (x + 0.035, -0.02), (x, 0.06)]) | v.poly([(x + 0.025, 0.08), (x + 0.095, 0.08), (x + 0.06, 0.01)])
+        g.p("W", teeth, 0)
+    if g.mid:
+        g.p("sun", v.disc(0.56, -0.07, 0.07), 0.6)
+        g.p("K", v.disc(0.58, -0.07, 0.035), 0)
+
+
+@mark("ATL")
+def firebirds(g):
+    # A bird of flame going up off its own embers.
+    g.p("B", g.disc(0, 0.04, 0.8))
+    wing = [(-0.06, 0.0), (-0.28, -0.3), (-0.5, -0.96), (-0.66, -0.56), (-0.92, -0.7), (-0.84, -0.3), (-0.99, -0.12), (-0.8, 0.02),
+            (-0.62, 0.22), (-0.3, 0.3), (-0.06, 0.3)]
+    tongue = [(-0.14, 0.0), (0.14, 0.0), (0.17, 0.32), (0.0, 0.78), (-0.13, 0.4)]
+
+    def spread(v, s):
+        return v.at(-0.12 * (1 - s), 0.16 * (1 - s), s).poly(wing)
+
+    def tail(s):
+        return g.at(0, 0.2, s).blob(tongue) | g.at(0, 0.2, s * 0.86, 34).blob(tongue) | g.at(0, 0.2, s * 0.86, -34).blob(tongue)
+
+    g.p("A", g.both(lambda v: spread(v, 1)) | tail(1))
+    g.p("coral", g.both(lambda v: spread(v, 0.74)) | tail(0.74), 0)
+    if g.mid:
+        g.p("sun", g.both(lambda v: spread(v, 0.46)) | tail(0.46), 0)
+    g.p("coral", g.poly([(0.04, -0.7), (-0.1, -0.98), (-0.04, -0.72), (-0.3, -0.86), (-0.08, -0.6), (-0.3, -0.58), (-0.04, -0.46)]), 0.7)
+    g.p("gold", g.poly([(0.2, -0.68), (0.5, -0.58), (0.46, -0.4), (0.38, -0.5), (0.2, -0.46)]), 0.7)
+    g.p("sun", g.oval(0, 0.1, 0.18, 0.3) | g.curve([(0, -0.1), (0.02, -0.36), (0.09, -0.5)], 0.22, 0.18) | g.disc(0.1, -0.56, 0.15))
+    if g.mid:
+        g.p("K", g.disc(0.16, -0.6, 0.04), 0)
+    if g.big:
+        g.p("gold", g.seg((-0.1, 0.0), (0, 0.08), 0.04) | g.seg((0, 0.08), (0.1, 0.0), 0.04) | g.seg((-0.1, 0.14), (0, 0.22), 0.04) | g.seg((0, 0.22), (0.1, 0.14), 0.04), 0)
+
+
+@mark("LAX")
+def impalas(g):
+    # An impala at the top of its leap, horns laid back.
+    g.p("A", g.disc(0, 0, 0.9))
+    if g.mid:
+        g.p("A+", g.ring(0, 0, 0.82, 0.05), 0)
+    v = g.at(0.06, 0.12, 0.84, -15)
+    g.p("B-", v.curve([(0.36, 0.04), (0.56, 0.26), (0.8, 0.3)], 0.1, 0.05) | v.curve([(-0.46, 0.08), (-0.62, 0.34), (-0.86, 0.42)], 0.12, 0.05), 0.8)
+    g.p("C", v.curve([(0.5, -0.5), (0.38, -0.64), (0.44, -0.8), (0.34, -0.92)], 0.07, 0.04)
+        | v.curve([(0.6, -0.5), (0.52, -0.66), (0.6, -0.8), (0.52, -0.94)], 0.07, 0.04), 0.8)
+    g.p("B-", v.poly([(0.46, -0.44), (0.26, -0.54), (0.44, -0.32)]), 0.8)
+    body = v.blob([(-0.56, -0.02), (-0.4, -0.2), (-0.06, -0.2), (0.26, -0.28), (0.44, -0.18), (0.46, 0.0), (0.3, 0.1), (-0.1, 0.1),
+                   (-0.4, 0.14), (-0.56, 0.1)])
+    near = v.curve([(0.4, 0.0), (0.66, 0.14), (0.92, 0.1)], 0.1, 0.05) | v.curve([(-0.5, 0.04), (-0.74, 0.24), (-0.98, 0.2)], 0.13, 0.05)
+    g.p("B", body | near | v.curve([(0.34, -0.14), (0.46, -0.3), (0.54, -0.42)], 0.22, 0.14) | v.oval(0.62, -0.4, 0.17, 0.085, 22))
+    g.p("C", v.blob([(-0.5, 0.06), (-0.1, 0.02), (0.3, 0.02), (0.3, 0.14), (-0.1, 0.14), (-0.5, 0.16)]), 0, clip=body)
+    g.p("W", v.poly([(-0.54, -0.04), (-0.7, 0.04), (-0.56, 0.08)]), 0.7)
+    if g.mid:
+        g.p("K", v.disc(0.6, -0.44, 0.035) | v.disc(0.77, -0.34, 0.035) | v.disc(0.92, 0.1, 0.04) | v.disc(-0.98, 0.2, 0.04), 0)
+
+
+@mark("CLE")
+def wolves(g):
+    # A wolf with his head back, singing to the moon.
+    moon = g.disc(0, -0.02, 0.86)
+    g.p("B", moon)
+    if g.mid:
+        g.p("B+", g.disc(-0.44, -0.44, 0.15) | g.disc(-0.62, -0.02, 0.08) | g.disc(-0.1, -0.68, 0.07), 0)
+    v = g.at(-0.1, 0.0, 0.84, -50)
+    jaw = v.poly([(0.1, 0.08), (0.3, 0.1), (0.72, 0.34), (0.66, 0.42), (0.24, 0.32), (0.0, 0.36)])
+    head = (v.disc(0, 0, 0.34) | v.poly([(0.0, -0.34), (0.32, -0.2), (0.9, -0.14), (0.98, -0.04), (0.9, 0.05), (0.3, 0.1), (0.1, 0.3)]) | jaw
+            | v.poly([(0.0, -0.33), (-0.36, -0.52), (-0.32, -0.12)]))
+    chest = [(0.14, 0.16), (0.24, 0.4), (0.16, 0.44), (0.32, 0.66), (0.22, 0.7), (0.34, 0.95)]
+    wolf = head | g.poly([(-0.1, 0.0)] + chest + [(-0.72, 0.95), (-0.76, 0.84), (-0.54, 0.68), (-0.62, 0.6), (-0.4, 0.44), (-0.48, 0.38), (-0.3, 0.22)]) & moon
+    g.p("A", wolf)
+    if g.mid:
+        g.p("A+", jaw | g.poly([(0.08, 0.1)] + chest + [(0.04, 0.95), (0.02, 0.5), (-0.02, 0.26)]), 0, clip=wolf)
+        g.p("A-", v.poly([(-0.08, -0.32), (-0.3, -0.44), (-0.28, -0.18)]), 0)
+        g.p("sun", v.poly([(0.08, -0.17), (0.28, -0.13), (0.1, -0.07)]), 0.5)
+    g.p("K", v.disc(0.93, -0.04, 0.075), 0)
+    if g.big:
+        g.p("W", v.poly([(0.72, 0.06), (0.8, 0.05), (0.77, 0.16)]) | v.poly([(0.58, 0.27), (0.66, 0.31), (0.65, 0.19)]), 0)
+
+
+@mark("DEN")
+def cougars(g):
+    # A mountain lion, looking straight at you.
+    g.p("A", g.disc(0, 0, 0.9))
+    if g.mid:
+        g.p("A-", g.ring(0, 0, 0.82, 0.06), 0)
+    face = g.blob([(0, -0.6), (0.38, -0.56), (0.62, -0.28), (0.64, 0.08), (0.46, 0.42), (0.24, 0.64), (0, 0.72), (-0.24, 0.64), (-0.46, 0.42),
+                   (-0.64, 0.08), (-0.62, -0.28), (-0.38, -0.56)])
+    g.p("B", g.both(lambda v: v.disc(-0.46, -0.5, 0.21)) | face)
+    g.p("A-", g.both(lambda v: v.disc(-0.47, -0.5, 0.11)), 0, clip=~face)
+    if g.mid:
+        g.p("B-", g.poly([(-0.07, -0.62), (0.07, -0.62), (0, -0.3)]) | g.both(lambda v: v.poly([(-0.27, -0.6), (-0.16, -0.6), (-0.17, -0.36)])), 0, clip=face)
+    g.p("K", g.both(lambda v: v.curve([(-0.17, 0.0), (-0.28, 0.14), (-0.36, 0.32)], 0.08, 0.04)), 0)
+    g.p("W", g.both(lambda v: v.oval(-0.15, 0.36, 0.21, 0.17)) | g.oval(0, 0.54, 0.16, 0.13), 0.7)
+    g.p("wine", g.poly([(-0.14, 0.14), (0.14, 0.14), (0, 0.3)]), 0.7)
+    if g.mid:
+        g.p("K", g.seg((0, 0.3), (0, 0.42), 0.04) | g.both(lambda v: v.curve([(0, 0.42), (-0.1, 0.48), (-0.2, 0.44)], 0.04)), 0)
+    g.p("W", g.both(lambda v: v.poly([(-0.44, -0.2), (-0.14, -0.1), (-0.16, 0.02), (-0.42, -0.06)])), 0.7)
+    if g.mid:
+        g.p("K", g.both(lambda v: v.disc(-0.27, -0.09, 0.055)), 0)
+        g.p("K", g.both(lambda v: v.seg((-0.5, -0.26), (-0.1, -0.12), 0.08)), 0)
+
+
+@mark("NSH")
+def mockingbirds(g):
+    # A mockingbird on a branch, singing every song it knows.
+    def note(x, y, s):
+        v = g.at(x, y, s)
+        return v.oval(0, 0, 0.1, 0.075, -20) | v.box(0.06, -0.36, 0.1, 0.0) | v.poly([(0.1, -0.36), (0.28, -0.26), (0.28, -0.14), (0.1, -0.24)])
+
+    back = g.disc(0, 0, 0.9)
+    g.p("A", back)
+    if g.mid:
+        g.p("A+", g.ring(0, 0, 0.82, 0.05), 0)
+    g.p("bark", g.curve([(-0.9, 0.72), (-0.3, 0.64), (0.3, 0.66), (0.9, 0.54)], 0.13, 0.09), 0.8, clip=back)
+    g.p("slate", g.poly([(-0.3, 0.08), (-0.86, 0.42), (-0.92, 0.6), (-0.72, 0.6), (-0.12, 0.34)]))
+    g.p("B", g.seg((-0.06, 0.38), (-0.08, 0.62), 0.06) | g.seg((0.1, 0.36), (0.12, 0.6), 0.06), 0.6)
+    g.p("B", g.poly([(0.42, -0.5), (0.82, -0.68), (0.5, -0.36)]) | g.poly([(0.46, -0.36), (0.76, -0.28), (0.4, -0.22)]), 0.7)
+    bird = g.oval(-0.04, 0.08, 0.42, 0.3, -38) | g.disc(0.28, -0.36, 0.23)
+    g.p("silver", bird)
+    g.p("W", g.oval(0.1, 0.14, 0.3, 0.2, -38), 0, clip=bird)
+    wing = g.blob([(-0.36, 0.2), (-0.2, -0.1), (0.06, -0.16), (0.08, 0.04), (-0.12, 0.26), (-0.42, 0.34)])
+    g.p("slate", wing, 0.7)
+    if g.mid:
+        g.p("W", g.seg((-0.2, 0.0), (-0.02, 0.1), 0.05) | g.seg((-0.3, 0.12), (-0.14, 0.22), 0.05), 0, clip=wing)
+        g.p("K", g.disc(0.34, -0.42, 0.05), 0)
+        g.p("B", note(-0.6, -0.2, 1.0) | note(0.56, 0.22, 0.8), 0.6)
+
+
+@mark("MEM")
+def catfish(g):
+    # A channel cat down on the river bed, whiskers out.
+    back = g.disc(0, 0, 0.9)
+    g.p("A", back)
+    if g.mid:
+        g.p("A-", g.ring(0, 0, 0.82, 0.06), 0)
+        g.p("W", g.ring(-0.5, -0.56, 0.07, 0.035) | g.ring(-0.3, -0.7, 0.05, 0.03) | g.ring(-0.5, 0.56, 0.05, 0.03), 0)
+    g.p("B+", g.poly([(-0.58, -0.22), (-0.97, -0.54), (-0.82, -0.16), (-0.95, 0.18)]) | g.blob([(-0.14, -0.14), (-0.04, -0.44), (0.1, -0.46), (0.2, -0.16)])
+        | g.poly([(-0.56, -0.02), (-0.44, 0.3), (-0.12, 0.24)]) | g.poly([(0.1, 0.3), (-0.04, 0.64), (0.3, 0.38)]))
+    body = g.curve([(-0.64, -0.22), (-0.3, -0.04), (0.1, 0.06), (0.3, 0.08)], 0.16, 0.58) | g.oval(0.38, 0.08, 0.43, 0.33)
+    g.p("B", body)
+    g.p("silver", g.blob([(-0.5, -0.02), (0.0, 0.14), (0.44, 0.2), (0.82, 0.12), (0.7, 0.6), (0.0, 0.6)]), 0, clip=body)
+    g.p("K", g.curve([(0.46, 0.2), (0.66, 0.2), (0.81, 0.1)], 0.05), 0)
+    g.p("W", g.disc(0.52, -0.02, 0.085), 0)
+    if g.mid:
+        g.p("K", g.disc(0.54, -0.02, 0.045), 0)
+    g.p("C", g.curve([(0.72, -0.02), (0.86, -0.36), (0.62, -0.64)], 0.07, 0.03) | g.curve([(0.76, 0.14), (0.99, 0.3), (0.92, 0.68)], 0.07, 0.03)
+        | g.curve([(0.62, 0.32), (0.68, 0.58), (0.56, 0.8)], 0.06, 0.03) | g.curve([(0.46, 0.36), (0.44, 0.58), (0.3, 0.74)], 0.06, 0.03), 0.7)
+
+
+@mark("OWLS")
+def owls(g):
+    # A horned owl on its branch, wide awake.
+    g.p("bark", g.rbox(-0.92, 0.74, 0.92, 0.9, 0.07))
+    body = g.blob([(0, -0.74), (0.44, -0.66), (0.66, -0.3), (0.64, 0.3), (0.4, 0.72), (0, 0.84), (-0.4, 0.72), (-0.64, 0.3), (-0.66, -0.3),
+                   (-0.44, -0.66)])
+    g.p("A", g.both(lambda v: v.poly([(-0.6, -0.44), (-0.74, -0.98), (-0.18, -0.66)])) | body)
+    g.p("A-", g.both(lambda v: v.blob([(-0.56, -0.04), (-0.74, 0.3), (-0.62, 0.72), (-0.42, 0.56), (-0.4, 0.1)])), 0.7)
+    belly = g.oval(0, 0.36, 0.36, 0.44)
+    g.p("B", belly, 0.7)
+    if g.mid:
+        marks = g.none()
+        for x, y in ((-0.14, 0.2), (0.14, 0.2), (0, 0.36), (-0.14, 0.52), (0.14, 0.52)):
+            marks |= g.seg((x - 0.08, y), (x, y + 0.07), 0.05) | g.seg((x, y + 0.07), (x + 0.08, y), 0.05)
+        g.p("A", marks, 0, clip=belly)
+    g.p("B", g.both(lambda v: v.disc(-0.28, -0.3, 0.31)), 0.7)
+    g.p("sun", g.both(lambda v: v.disc(-0.28, -0.3, 0.2)), 0.7)
+    g.p("K", g.both(lambda v: v.disc(-0.26, -0.3, 0.11)), 0)
+    if g.big:
+        g.p("W", g.both(lambda v: v.disc(-0.3, -0.34, 0.04)), 0)
+    g.p("A-", g.both(lambda v: v.poly([(-0.72, -0.9), (0.0, -0.5), (0.0, -0.32), (-0.56, -0.58)])), 0.7)
+    g.p("coral", g.poly([(-0.1, -0.26), (0.1, -0.26), (0, 0.02)]), 0.7)
+    g.p("gold", g.both(lambda v: v.oval(-0.2, 0.8, 0.07, 0.1) | v.oval(-0.34, 0.8, 0.07, 0.1)), 0.6)
+
+
+@mark("HORNETS")
+def hornets(g):
+    # A hornet on the comb, in no mood.
+    hexa = [(0, -0.97), (0.84, -0.485), (0.84, 0.485), (0, 0.97), (-0.84, 0.485), (-0.84, -0.485)]
+    g.p("B", g.poly(hexa))
+    g.p("A", g.at(0, 0, 0.84 if g.mid else 0.94).poly(hexa), 0.8)
+    v = g.at(0.02, 0.04, 0.86, 32)
+    if g.mid:
+        g.p("B", v.both(lambda u: u.seg((-0.14, -0.36), (-0.36, -0.5), 0.05) | u.seg((-0.36, -0.5), (-0.4, -0.68), 0.05)), 0.6)
+    wings = v.both(lambda u: u.blob([(-0.08, -0.34), (-0.46, -0.3), (-0.84, 0.06), (-0.86, 0.36), (-0.56, 0.3), (-0.1, -0.1)]))
+    g.p("W", wings, 0.8)
+    if g.mid:
+        g.p("ice", v.both(lambda u: u.seg((-0.14, -0.24), (-0.78, 0.26), 0.05) | u.seg((-0.4, -0.06), (-0.56, 0.26), 0.04)), 0, clip=wings)
+    g.p("B", v.both(lambda u: u.curve([(-0.08, -0.7), (-0.2, -0.92), (-0.42, -0.98)], 0.06)), 0.6)
+    tail = v.blob([(0, 0.0), (0.24, 0.1), (0.3, 0.36), (0.18, 0.64), (0, 0.92), (-0.18, 0.64), (-0.3, 0.36), (-0.24, 0.1)])
+    g.p("A+", tail)
+    bands = v.box(-1, 0.18, 1, 0.28) | v.box(-1, 0.4, 1, 0.5) | v.box(-1, 0.62, 1, 0.7) | v.box(-1, 0.82, 1, 1)
+    g.p("K", bands if g.mid else v.box(-1, 0.26, 1, 0.44) | v.box(-1, 0.66, 1, 1), 0, clip=tail)
+    g.p("B", v.oval(0, -0.24, 0.2, 0.22))
+    g.p("A+", v.oval(0, -0.56, 0.21, 0.16))
+    g.p("K", v.both(lambda u: u.oval(-0.14, -0.58, 0.07, 0.11, -20)), 0)
+    if g.mid:
+        g.p("steel", v.arc(0, -0.24, 0.15, 0.05, 200, 300), 0)
+
+
+@mark("SHARKS")
+def sharks(g):
+    # A shark coming up out of the deep with its mouth open.
+    back = g.disc(0, 0, 0.9)
+    g.p("A", back)
+    if g.mid:
+        g.p("A-", g.ring(0, 0, 0.82, 0.06), 0)
+        g.p("W", g.ring(0.56, -0.5, 0.07, 0.035) | g.ring(0.7, -0.3, 0.05, 0.03) | g.ring(0.4, -0.66, 0.045, 0.03), 0)
+    v = g.at(0.04, 0.04, 0.94, 18, flip=True)
+    g.p("B-", v.poly([(0.16, -0.28), (-0.16, -0.8), (-0.32, -0.24)]) | v.poly([(-0.66, -0.08), (-0.98, -0.6), (-0.84, -0.04), (-0.96, 0.3), (-0.68, 0.04)])
+        | v.poly([(0.26, 0.16), (0.0, 0.62), (-0.1, 0.18)]) | v.poly([(-0.36, 0.16), (-0.5, 0.36), (-0.54, 0.1)]))
+    body = v.blob([(0.94, -0.08), (0.5, -0.3), (0.0, -0.34), (-0.46, -0.2), (-0.74, -0.08), (-0.74, 0.04), (-0.3, 0.2), (0.2, 0.27),
+                   (0.56, 0.18), (0.72, 0.06)])
+    g.p("B", body)
+    g.p("W", v.blob([(0.78, 0.04), (0.3, 0.04), (-0.3, 0.02), (-0.74, -0.02), (-0.3, 0.24), (0.2, 0.3), (0.56, 0.22)]), 0, clip=body)
+    g.p("wine", v.poly([(0.38, 0.04), (0.74, 0.0), (0.56, 0.24)]), 0.7)
+    if g.big:
+        teeth = g.none()
+        for k in range(4):
+            x = 0.46 + k * 0.075
+            teeth |= v.poly([(x - 0.03, 0.035 - k * 0.008), (x + 0.03, 0.03 - k * 0.008), (x, 0.1)])
+        g.p("W", teeth, 0)
+    if g.mid:
+        g.p("K", v.disc(0.6, -0.1, 0.045), 0)
+        gills = g.none()
+        for x in (0.2, 0.28, 0.36):
+            gills |= v.seg((x, -0.12), (x - 0.03, 0.04), 0.035)
+        g.p("B-", gills, 0, clip=body)
+
+
+@mark("ELK")
+def elk(g):
+    # A bull elk, six points a side.
+    def rack(v):
+        return (v.curve([(-0.16, -0.36), (-0.44, -0.44), (-0.72, -0.62), (-0.8, -0.96)], 0.15, 0.06)
+                | v.curve([(-0.26, -0.4), (-0.2, -0.6), (-0.1, -0.78)], 0.1, 0.05) | v.curve([(-0.46, -0.46), (-0.44, -0.7), (-0.5, -0.94)], 0.1, 0.05)
+                | v.curve([(-0.68, -0.58), (-0.86, -0.56), (-0.98, -0.66)], 0.1, 0.05))
+
+    g.p("B", g.both(rack))
+    g.p("A-", g.poly([(-0.34, 0.0), (-0.56, 0.4), (-0.52, 0.94), (-0.3, 0.8), (-0.1, 0.98), (0.1, 0.98), (0.3, 0.8), (0.52, 0.94), (0.56, 0.4), (0.34, 0.0)]))
+    g.p("A", g.both(lambda v: v.blob([(-0.3, -0.2), (-0.6, -0.26), (-0.9, -0.1), (-0.62, 0.0), (-0.32, -0.04)])))
+    head = g.blob([(0, -0.44), (0.26, -0.4), (0.36, -0.12), (0.26, 0.26), (0.24, 0.6), (0.14, 0.8), (0, 0.84), (-0.14, 0.8), (-0.24, 0.6),
+                   (-0.26, 0.26), (-0.36, -0.12), (-0.26, -0.4)])
+    g.p("A", head)
+    if g.mid:
+        g.p("A-", g.both(lambda v: v.blob([(-0.4, -0.16), (-0.6, -0.18), (-0.76, -0.1), (-0.6, -0.06)])), 0)
+    g.p("A+", g.oval(0, 0.56, 0.25, 0.26), 0, clip=head)
+    g.p("K", g.oval(0, 0.74, 0.2, 0.13), 0, clip=head)
+    g.p("W", g.both(lambda v: v.poly([(-0.32, -0.16), (-0.12, -0.08), (-0.14, 0.04), (-0.3, -0.02)])), 0.7)
+    if g.mid:
+        g.p("K", g.both(lambda v: v.disc(-0.21, -0.06, 0.05)), 0)
+        g.p("K", g.both(lambda v: v.seg((-0.36, -0.22), (-0.08, -0.1), 0.07)), 0)
+
+
+@mark("COBRAS")
+def cobras(g):
+    # A cobra up on its coils with the hood open.
+    g.p("A", g.disc(0, 0, 0.9))
+    if g.mid:
+        g.p("A+", g.ring(0, 0, 0.82, 0.05), 0)
+    g.p("B", g.curve([(0.36, 0.68), (0.7, 0.66), (0.86, 0.48), (0.78, 0.28)], 0.14, 0.04))
+    g.p("B", g.oval(0, 0.64, 0.6, 0.19))
+    g.p("B", g.oval(0, 0.46, 0.44, 0.16))
+    hood = g.blob([(0, -0.84), (0.26, -0.76), (0.56, -0.44), (0.58, -0.1), (0.36, 0.16), (0.18, 0.34), (0, 0.4), (-0.18, 0.34), (-0.36, 0.16),
+                   (-0.58, -0.1), (-0.56, -0.44), (-0.26, -0.76)])
+    g.p("B", hood)
+    belly = g.blob([(0, -0.5), (0.2, -0.3), (0.22, 0.0), (0.14, 0.28), (0, 0.4), (-0.14, 0.28), (-0.22, 0.0), (-0.2, -0.3)])
+    g.p("C", belly, 0.7, clip=hood)
+    if g.mid:
+        g.p("K", g.box(-1, -0.14, 1, -0.1) | g.box(-1, 0.0, 1, 0.04) | g.box(-1, 0.14, 1, 0.18) | g.box(-1, 0.27, 1, 0.31), 0, clip=belly & hood)
+        g.p("B-", g.both(lambda v: v.oval(-0.39, -0.2, 0.07, 0.17, 12)), 0)
+    g.p("red", g.seg((0, -0.44), (0, -0.26), 0.05) | g.both(lambda v: v.seg((0, -0.26), (-0.08, -0.16), 0.045)), 0.6)
+    g.p("B", g.blob([(0, -0.92), (0.2, -0.84), (0.25, -0.62), (0.12, -0.44), (0, -0.4), (-0.12, -0.44), (-0.25, -0.62), (-0.2, -0.84)]))
+    g.p("sun", g.both(lambda v: v.oval(-0.12, -0.68, 0.07, 0.05, 25)), 0)
+    if g.mid:
+        g.p("K", g.both(lambda v: v.oval(-0.12, -0.68, 0.02, 0.05)), 0)
+
+
+@mark("FOXES")
+def foxes(g):
+    # A fox, all ears and nerve.
+    g.p("A", g.both(lambda v: v.poly([(-0.14, -0.36), (-0.6, -0.98), (-0.84, -0.2)])))
+    g.p("night", g.both(lambda v: v.poly([(-0.36, -0.42), (-0.59, -0.78), (-0.7, -0.36)])), 0.7)
+    head = g.both(lambda v: v.poly([(0.01, -0.46), (0.01, 0.92), (-0.14, 0.84), (-0.36, 0.5), (-0.7, 0.38), (-0.66, 0.22), (-0.98, 0.1), (-0.74, -0.2),
+                                    (-0.5, -0.5)]))
+    g.p("A", head)
+    g.p("B", g.both(lambda v: v.poly([(-0.98, 0.1), (-0.56, 0.0), (-0.26, 0.22), (-0.1, 0.6), (-0.07, 0.9), (-0.14, 0.84), (-0.36, 0.5), (-0.7, 0.38),
+                                     (-0.66, 0.22)])), 0.7, clip=head)
+    g.p("K", g.oval(0, 0.8, 0.13, 0.1), 0)
+    g.p("sun", g.both(lambda v: v.poly([(-0.5, -0.16), (-0.2, -0.04), (-0.22, 0.1), (-0.46, 0.0)])), 0.7)
+    if g.mid:
+        g.p("K", g.both(lambda v: v.oval(-0.32, -0.03, 0.04, 0.07)), 0)
+        g.p("K", g.both(lambda v: v.seg((-0.56, -0.22), (-0.16, -0.08), 0.07)), 0)
+    if g.big:
+        g.p("A-", g.poly([(-0.08, -0.46), (0.08, -0.46), (0, -0.2)]), 0)
+
+
+@mark("MUSTANGS")
+def mustangs(g):
+    # A wild horse with the wind in its mane.
+    back = g.disc(0, 0, 0.9)
+    g.p("A", back)
+    if g.mid:
+        g.p("A-", g.ring(0, 0, 0.82, 0.06), 0)
+    g.p("W", g.poly([(0.1, -0.74), (0.52, -0.88), (0.4, -0.6), (0.82, -0.58), (0.58, -0.3), (0.97, -0.14), (0.68, 0.0), (0.98, 0.3), (0.72, 0.3),
+                     (0.88, 0.62), (0.5, 0.5), (0.3, 0.0), (0.1, -0.4)]))
+    horse = (g.blob([(0.08, -0.7), (-0.2, -0.5), (-0.5, -0.06), (-0.68, 0.2), (-0.74, 0.38), (-0.62, 0.52), (-0.44, 0.46), (-0.24, 0.26),
+                     (-0.04, 0.22), (0.0, 0.4), (-0.1, 0.7), (-0.16, 1.0), (0.8, 1.0), (0.64, 0.4), (0.46, -0.2), (0.26, -0.6)]) & (back | (g.Y < 0.3))
+             | g.poly([(-0.06, -0.6), (0.08, -0.97), (0.24, -0.6)]))
+    g.p("B", horse)
+    g.p("W", g.poly([(0.0, -0.68), (-0.32, -0.5), (-0.16, -0.46), (-0.3, -0.28), (-0.04, -0.42)]), 0.7)
+    if g.mid:
+        g.p("B-", g.arc(-0.14, 0.02, 0.24, 0.06, 20, 130), 0, clip=horse)
+        g.p("K", g.seg((-0.72, 0.44), (-0.56, 0.4), 0.035), 0)
+    g.p("K", g.oval(-0.2, -0.26, 0.06, 0.045) | g.oval(-0.64, 0.32, 0.04, 0.055), 0)
 
 @mark("LEAGUE")
 def league(g):
@@ -982,7 +1368,8 @@ def atlantic(g):
 
 
 # ------------------------------------------------------------------------------------------------------ output
-# Order matches gridiron/teams.lua, then the league and the two conferences.
+# Order matches gridiron/teams.lua, then the league and the two conferences: an emblem's place here is its id, so
+# nothing in this list moves.
 TEAMS = [
     ("PDX", "wine", "sun"), ("SEA", "teal", "silver"), ("SDG", "sky", "cream"), ("LAX", "purple", "gold"),
     ("DEN", "brown", "gold"), ("SLC", "red", "white"), ("BOI", "blue", "coral"), ("LVG", "black", "red"),
@@ -994,6 +1381,14 @@ TEAMS = [
     ("IND", "blue", "gold"), ("STL", "navy", "red"), ("MEM", "sky", "night"), ("NOL", "purple", "green"),
     ("LEAGUE", "navy", "gold"), ("PACIFIC", "teal", "sun"), ("ATLANTIC", "wine", "cream"),
 ]
+# The spares follow, each in the two colours it is offered with: shirt, then helmet. New ones go on the end.
+SPARES = [
+    ("SWELLS", "sky", "cream"), ("MARQUEE", "purple", "gold"), ("PROSPECTORS", "brown", "gold"), ("DUSTERS", "gold", "teal"),
+    ("FORGE", "bark", "coral"), ("HEATWAVE", "red", "night"), ("TIDES", "sky", "coral"), ("STRINGS", "plum", "sun"),
+    ("BLUESMEN", "sky", "night"), ("OWLS", "steel", "cream"), ("HORNETS", "gold", "black"), ("SHARKS", "blue", "silver"),
+    ("ELK", "bark", "sun"), ("COBRAS", "night", "lime"), ("FOXES", "coral", "white"), ("MUSTANGS", "wine", "silver"),
+]
+EMBLEMS = TEAMS + SPARES
 
 
 def render(n, team):
@@ -1005,8 +1400,8 @@ def render(n, team):
 
 def main():
     only = [a.upper() for a in sys.argv[1:]]
-    teams = [t for t in TEAMS if t[0] in MARKS and (not only or t[0] in only)]
-    if only or len(teams) < len(TEAMS):
+    teams = [t for t in EMBLEMS if t[0] in MARKS and (not only or t[0] in only)]
+    if only or len(teams) < len(EMBLEMS):
         # A working sheet: the chosen emblems at every size, on the dark of a panel and the green of the field.
         k, cell = 3, 96 * 3 + 16
         cols = min(4, len(teams))
@@ -1025,28 +1420,30 @@ def main():
         prev.save(HERE / "logos_work.png")
         return
 
-    n = len(TEAMS)
+    n = len(EMBLEMS)
     rows = (n + COLS - 1) // COLS
     sheet = np.zeros((sum(SIZES) * rows, COLS * SIZES[0], 4), np.uint8)
     tops, y = [], 0
     for size in SIZES:
         tops.append(y)
-        for i, team in enumerate(TEAMS):
+        for i, team in enumerate(EMBLEMS):
             cx, cy = (i % COLS) * size, y + (i // COLS) * size
             sheet[cy:cy + size, cx:cx + size] = render(size, team)
         y += size * rows
     ASSETS.mkdir(parents=True, exist_ok=True)
     Image.fromarray(sheet, "RGBA").save(ASSETS / "gridiron_logos.png")
     sizes = ", ".join(f"[{s}] = {t}" for s, t in zip(SIZES, tops))
+    spare = "".join(f'    {{ name = "{key}", jersey = "{a}", helmet = "{b}" }},\n' for key, a, b in SPARES)
     (ASSETS / "gridiron_logos.lua").write_text(
         "-- Generated by pixel-art/gridiron/logos.py\n"
-        f"return {{ n = {n}, cols = {COLS}, top = {{ {sizes} }}, league = 33, conf = {{ 34, 35 }} }}\n", encoding="utf-8", newline="\n")
+        f"return {{ n = {n}, cols = {COLS}, top = {{ {sizes} }}, league = 33, conf = {{ 34, 35 }},\n"
+        f"  spare = {{ first = {len(TEAMS) + 1}, list = {{\n{spare}  }} }} }}\n", encoding="utf-8", newline="\n")
 
     cols, k = 8, 2
     big = SIZES[0]
     rows = (n + cols - 1) // cols
     cell = big * k + 8
-    prev = Image.new("RGBA", (cols * cell, rows * cell + 2 * 56), (26, 28, 44, 255))
+    prev = Image.new("RGBA", (cols * cell, rows * cell + ((n + 17) // 18) * 56), (26, 28, 44, 255))
     out = Image.fromarray(sheet, "RGBA")
 
     def crop(i, size, top):

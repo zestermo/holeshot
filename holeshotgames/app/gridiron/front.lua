@@ -5,6 +5,8 @@ local gui = require("gridiron.gui")
 local skin = require("gridiron.skin")
 local P = require("gridiron.players")
 local T = require("gridiron.teams")
+local Logo = require("gridiron.logos")
+local Room = require("gridiron.kitroom")
 local L = require("gridiron.league")
 local K = require("gridiron.career")
 local M = require("gridiron.match")
@@ -844,6 +846,16 @@ return function(O)
         c.replays = order[(at - 1 + d) % #order + 1]
       end, "Which plays are shown again without asking. Y on a result always shows one." },
     }
+    if c.club then
+      rows[#rows + 1] = { function() return "KIT ROOM" end, function()
+        Room.open(c.team, T[c.team].name, c.club.kit, T[c.team].stadium, function(k, ground)
+          c.club.kit, c.club.ground = k, ground
+          T.custom(c.club)
+          O.dress()
+          gui.pop()
+        end, function() gui.pop() end)
+      end, "Change your club's jerseys, trousers, helmet and the name of its ground." }
+    end
     local s = { sel = 1 }
     function s:action(a)
       if back(a) then return end
@@ -858,12 +870,12 @@ return function(O)
     function s:draw()
       O.frame("SETTINGS")
       for i, r in ipairs(rows) do
-        local y = 22 + i * 15
+        local y = 20 + i * 14
         local on = i == self.sel
         if on then retro.rect(8, y - 3, 304, 13, "wine") end
         txt(r[1](), 16, y, on and "white" or "silver")
       end
-      for i, w in ipairs(retro.wrap(rows[self.sel][3], 296)) do txt(w, 12, 156 + i * 10, "cream") end
+      for i, w in ipairs(retro.wrap(rows[self.sel][3], 296)) do txt(w, 12, 160 + i * 10, "cream") end
       gui.hints({ { "D-PAD", "CHANGE" }, { "B", "CLOSE" } })
     end
     return gui.push(s)
@@ -1325,81 +1337,224 @@ return function(O)
 
   -- ---------------------------------------------------------------- starting a career
 
+  -- Level, quarter length, how the defence is played and the squad: the last questions before a career starts.
+  local function terms(c, done)
+    local function squad()
+      gui.choose("YOUR SQUAD", {
+        { "KEEP THIS SQUAD", function()
+          K.save(c)
+          done(c)
+        end, "Start with the players the club has today." },
+        { "FANTASY DRAFT", function()
+          K.fantasyStart(c)
+          K.save(c)
+          done(c)
+        end, "Every player in the league goes into one pool and all 32 clubs pick again, 32 rounds." },
+      }, { must = true, width = 220 })
+    end
+    local function quarters()
+      local opts = {}
+      for i, q in ipairs(K.QUARTERS) do
+        opts[i] = { q / 60 .. (q == 60 and " MINUTE" or " MINUTES"), function()
+          c.qi = i
+          gui.choose("WHEN THEY HAVE THE BALL", {
+            { "CALL IT AND WATCH", function()
+              c.defend = false
+              squad()
+            end, "You pick the defence for each play and your players carry it out." },
+            { "PLAY A DEFENDER", function()
+              c.defend = true
+              squad()
+            end, "You pick the defence and take one man yourself: chase, hit, dive, swat and intercept." },
+          }, { must = true, width = 220, text = "L and R in the defensive huddle change it play by play, and Settings can change it later." })
+        end }
+      end
+      gui.choose("QUARTER LENGTH", opts, { must = true, text = "Every game in the league uses it. Settings can change it later." })
+    end
+    local opts = {}
+    for i, d in ipairs(M.DIFFS) do
+      opts[i] = { d.name, function()
+        c.di = i
+        quarters()
+      end }
+    end
+    gui.choose("LEVEL", opts, { must = true, text = "How sharp the other side is. Settings can change it later." })
+  end
+
+  -- Founding a club, last step: the kit room, for its colours, helmet and the name of its ground.
+  local function pickKit(c, tid, name, logo, done)
+    c.club = { tid = tid, name = name, logo = logo }
+    T.custom(c.club)
+    local kit = Room.default(tid)
+    local sp = Logo.spare()
+    local e = sp.list[logo - sp.first + 1]
+    if e then kit.jersey, kit.helmet, kit.trim = e.jersey, e.helmet, e.jersey end
+    Room.open(tid, name, kit, nil, function(k, ground)
+      c.club.kit, c.club.ground = k, ground
+      T.custom(c.club)
+      K.take(c, tid)
+      terms(c, done)
+    end, function()
+      c.club = nil
+      T.custom(nil)
+      gui.pop()
+    end)
+  end
+
+  -- Founding a club, third step: its emblem. The wall has two pages: the 32 the league's clubs wear, where the
+  -- one he takes comes with its colours and the club that wore it takes what his city's club gives up, and the
+  -- spare ones nobody wears. want: the spare emblem that goes with the name he chose, if there is one.
+  local function pickEmblem(c, tid, name, done, want)
+    local sp = Logo.spare()
+    local s = { sel = want and want - sp.first + 1 or tid, page = want and 2 or 1 }
+    local function count(page) return page == 1 and 32 or #sp.list end
+    function s:action(a)
+      local n = count(self.page)
+      local rows = math.ceil(n / 8)
+      local col, row = (self.sel - 1) % 8, floor((self.sel - 1) / 8)
+      if a == "left" then col = (col - 1) % 8
+      elseif a == "right" then col = (col + 1) % 8
+      elseif a == "up" then row = (row - 1) % rows
+      elseif a == "down" then row = (row + 1) % rows
+      elseif (a == "l" or a == "r") and #sp.list > 0 then
+        self.page = 3 - self.page
+        self.sel = math.min(self.sel, count(self.page))
+        return sfx.play("move")
+      elseif a == "b" then
+        sfx.play("back")
+        return gui.pop()
+      elseif a == "a" then
+        local pick = self.page == 1 and self.sel or sp.first + self.sel - 1
+        sfx.play("select")
+        return pickKit(c, tid, name, pick, done)
+      else
+        return
+      end
+      self.sel = math.min(row * 8 + col + 1, n)
+      sfx.play("move")
+    end
+    function s:draw()
+      gui.frame("EMBLEM", T[tid].city .. " " .. name)
+      local n = count(self.page)
+      for i = 1, n do
+        local x, y = 18 + ((i - 1) % 8) * 36, 28 + floor((i - 1) / 8) * 36
+        if i == self.sel then
+          retro.rect(x - 2, y - 2, 36, 36, "white", 0.9)
+          retro.rect(x - 1, y - 1, 34, 34, "night")
+        end
+        Logo.draw(self.page == 1 and i or sp.first + i - 1, x, y, 32, 1, 1, true)
+      end
+      local note, a, b
+      if self.page == 1 then
+        local t = T[self.sel]
+        a, b = t.jersey, t.helmet
+        note = self.sel == tid and (t.city .. " wears it today. Keep it.")
+          or (t.city .. " wears it today. You take it and its colours, and " .. t.city .. " takes " .. T[tid].city .. "'s.")
+      else
+        local e = sp.list[self.sel]
+        a, b = e.jersey, e.helmet
+        note = e.name .. ". A spare emblem: no club in the league wears it."
+      end
+      retro.rect(12, 178, 14, 12, a)
+      retro.rect(26, 178, 7, 12, b)
+      for i, line in ipairs(retro.wrap(note, 266)) do txt(line, 40, 166 + i * 10, i == 1 and "white" or "silver") end
+      txt(self.page == 1 and "THE LEAGUE'S 32" or "SPARE EMBLEMS", 308, 200, "slate", "right")
+      local hints = { { "A", "CHOOSE" } }
+      if #sp.list > 0 then hints[2] = { "L/R", self.page == 1 and "SPARE EMBLEMS" or "LEAGUE EMBLEMS" } end
+      hints[#hints + 1] = { "B", "BACK" }
+      gui.hints(hints)
+    end
+    gui.push(s)
+  end
+
+  -- Founding a club, second step: its name. The city's own, one that goes with a spare emblem, one from the
+  -- spare names, or one he types.
+  local function pickName(c, tid, done)
+    local t = T[tid]
+    local sp = Logo.spare()
+    local names = { { name = t.name, note = "THE NAME " .. t.city .. " HAS TODAY" }, { name = "TYPE YOUR OWN", type = true, note = "UP TO TWELVE LETTERS" } }
+    for i, e in ipairs(sp.list) do names[#names + 1] = { name = e.name, logo = sp.first + i - 1, note = "COMES WITH A SPARE EMBLEM" } end
+    for _, n in ipairs(T.SPARE) do names[#names + 1] = { name = n } end
+    local s = { list = gui.list(names, 10) }
+    function s:action(a)
+      if gui.move(self.list, a) then return end
+      local e = gui.selected(self.list)
+      if a == "b" then
+        sfx.play("back")
+        gui.pop()
+      elseif a == "a" then
+        sfx.play("select")
+        if e.type then return gui.keyboard("NAME THE CLUB", "", 12, function(n) pickEmblem(c, tid, n, done) end) end
+        pickEmblem(c, tid, e.name, done, e.logo)
+      end
+    end
+    function s:draw()
+      gui.frame("NAME THE CLUB", t.city)
+      gui.drawList(self.list, 6, 34, 304, 17, function(e, x, y, on)
+        if e.logo then Logo.draw(e.logo, x + 4, y - 3, 16, 1, 1, true) end
+        txt(e.type and e.name or (t.city .. " " .. e.name), x + 26, y + 1, on and "white" or (e.type and "sun" or "cream"))
+        if e.note then txt(e.note, x + 296, y + 1, on and "white" or "slate", "right") end
+      end)
+      gui.hints({ { "A", "CHOOSE" }, { "L", "PAGE" }, { "R", "PAGE" }, { "B", "BACK" } })
+    end
+    gui.push(s)
+  end
+
   local function newCareer(slot, done)
     local c = K.new({ seed = os.time() % 100000000 + slot, coach = "COACH", slot = slot })
     local order = {}
     for tid = 1, 32 do order[tid] = { tid = tid, u = L.units(c, tid) } end
-    gui.keyboard("YOUR NAME, COACH", "", 10, function(name)
-      c.coach = name
+    -- found: he is choosing a city for a club of his own, not a club to take over as it stands.
+    local function clubs(found, again)
       local s = { list = gui.list(order, 12) }
       function s:action(a)
         if gui.move(self.list, a) then return end
-        if a == "a" then
-          local e = gui.selected(self.list)
+        local e = gui.selected(self.list)
+        if a == "b" then
+          sfx.play("back")
+          gui.pop()
+          return again()
+        elseif a == "a" and found then
+          sfx.play("select")
+          pickName(c, e.tid, done)
+        elseif a == "a" then
           gui.confirm("Take charge of the " .. T[e.tid].city .. " " .. T[e.tid].name .. "?", function()
             K.take(c, e.tid)
-            local function squad()
-              gui.choose("YOUR SQUAD", {
-                { "KEEP THIS SQUAD", function()
-                  K.save(c)
-                  done(c)
-                end, "Start with the players the club has today." },
-                { "FANTASY DRAFT", function()
-                  K.fantasyStart(c)
-                  K.save(c)
-                  done(c)
-                end, "Every player in the league goes into one pool and all 32 clubs pick again, 32 rounds." },
-              }, { must = true, width = 220 })
-            end
-            local function quarters()
-              local opts = {}
-              for i, q in ipairs(K.QUARTERS) do
-                opts[i] = { q / 60 .. (q == 60 and " MINUTE" or " MINUTES"), function()
-                  c.qi = i
-                  gui.choose("WHEN THEY HAVE THE BALL", {
-                    { "CALL IT AND WATCH", function()
-                      c.defend = false
-                      squad()
-                    end, "You pick the defence for each play and your players carry it out." },
-                    { "PLAY A DEFENDER", function()
-                      c.defend = true
-                      squad()
-                    end, "You pick the defence and take one man yourself: chase, dive, swat and intercept." },
-                  }, { must = true, width = 220, text = "L and R in the defensive huddle change it play by play, and Settings can change it later." })
-                end }
-              end
-              gui.choose("QUARTER LENGTH", opts, { must = true, text = "Every game in the league uses it. Settings can change it later." })
-            end
-            local opts = {}
-            for i, d in ipairs(M.DIFFS) do
-              opts[i] = { d.name, function()
-                c.di = i
-                quarters()
-              end }
-            end
-            gui.choose("LEVEL", opts, { must = true, text = "How sharp the other side is. Settings can change it later." })
+            terms(c, done)
           end, "TAKE THE JOB")
         end
       end
       function s:draw()
-        gui.frame("CHOOSE A CLUB", "COACH " .. c.coach)
+        gui.frame(found and "CHOOSE A CITY" or "CHOOSE A CLUB", "COACH " .. c.coach)
         txt("OFF", 222, 28, "slate", "right")
         txt("DEF", 250, 28, "slate", "right")
         txt("CITY", 300, 28, "slate", "right")
         gui.drawList(self.list, 6, 40, 304, 12, function(e, x, y, on)
           local t = T[e.tid]
-          retro.rect(x + 3, y, 5, 7, t.jersey)
-          retro.rect(x + 8, y, 3, 7, t.helmet)
-          txt(t.city .. " " .. t.name, x + 16, y, on and "white" or "cream")
+          if not found then
+            retro.rect(x + 3, y, 5, 7, t.jersey)
+            retro.rect(x + 8, y, 3, 7, t.helmet)
+          end
+          txt(found and t.city or (t.city .. " " .. t.name), x + (found and 6 or 16), y, on and "white" or "cream")
           txt(floor(e.u.off + 0.5), x + 216, y, gui.ratingColor(e.u.off), "right")
           txt(floor(e.u.def + 0.5), x + 244, y, gui.ratingColor(e.u.def), "right")
           txt(string.rep("*", t.market), x + 296, y, "sun", "right")
         end)
         local e = gui.selected(self.list)
         txt(T.divName(T[e.tid].div) .. "   " .. T[e.tid].stadium, 10, 196, "silver")
-        gui.hints({ { "A", "CHOOSE" }, { "L", "PAGE" }, { "R", "PAGE" } })
+        gui.hints({ { "A", "CHOOSE" }, { "L", "PAGE" }, { "R", "PAGE" }, { "B", "BACK" } })
       end
       gui.push(s)
+    end
+    local function ask()
+      gui.choose("YOUR CLUB", {
+        { "TAKE OVER A CLUB", function() clubs(false, ask) end, "Its name, emblem, colours, ground and squad as they stand." },
+        { "FOUND YOUR OWN", function() clubs(true, ask) end, "A city, then a name, then an emblem. The other 31 clubs carry on round it." },
+      }, { must = true, width = 230, text = "Take over one of the 32 clubs, or pick a city and give its club a name and an emblem of your own." })
+    end
+    gui.keyboard("YOUR NAME, COACH", "", 10, function(name)
+      c.coach = name
+      ask()
     end)
   end
 
@@ -1408,17 +1563,24 @@ return function(O)
     local s = { sel = 1 }
     local info = {}
     local function load()
+      -- No career is open here, so every club is as the league list has it.
+      T.custom(nil)
       for i = 1, 3 do info[i] = K.peek(i) end
     end
     load()
     function s:resume() load() end
+    -- Under the three slots: the two things to do without a career.
+    local extras = {
+      { "EXHIBITION GAME", "ANY TWO CLUBS, ONE GAME. NOTHING IS KEPT.", "SET IT UP", function() return O.exhibition() end },
+      { "PRACTICE FIELD", "ANY DRILL, AS OFTEN AS YOU LIKE. NO SCORE.", "CHOOSE A DRILL", function() return O.practice() end },
+    }
     function s:action(a)
       if a == "up" or a == "down" then
-        self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % 4 + 1
+        self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % 5 + 1
         sfx.play("move")
       elseif a == "a" then
         sfx.play("select")
-        if self.sel == 4 then return O.exhibition() end
+        if self.sel > 3 then return extras[self.sel - 3][4]() end
         if info[self.sel] then
           local c = K.load(self.sel)
           if c then return open(c) end
@@ -1437,29 +1599,29 @@ return function(O)
     function s:draw()
       gui.frame("CAREERS")
       for i = 1, 3 do
-        local y = 30 + (i - 1) * 46
+        local y = 27 + (i - 1) * 42
         local on = i == self.sel
         local e = info[i]
-        skin.panel(14, y, 292, 42, on and 1 or 0.5)
+        skin.panel(14, y, 292, 39, on and 1 or 0.5)
         if on then
-          retro.rect(14, y + 2, 292, 40, "steel", 0.45)
-          skin.plate(6, y, 9, 42, skin.colors[1])
-          skin.plate(17, y, 2, 42, skin.colors[2])
+          retro.rect(14, y + 2, 292, 37, "steel", 0.45)
+          skin.plate(6, y, 9, 39, skin.colors[1])
+          skin.plate(17, y, 2, 39, skin.colors[2])
         end
         if e then
-          gui.logo(e.team, 24, y + 5, 32)
-          txt("COACH " .. e.coach, 62, y + 8, "white")
-          txt(T[e.team].city .. " " .. T[e.team].name, 62, y + 20, "cream")
-          txt(e.year .. (e.phase == "off" and " OFFSEASON" or (e.phase == "post" and " PLAYOFFS" or " WEEK " .. e.week)), 296, y + 6, "sun", "right")
-          txt(e.record, 296, y + 18, "white", "right")
-          if e.titles > 0 then txt(e.titles .. (e.titles == 1 and " TITLE" or " TITLES"), 296, y + 30, "lime", "right") end
+          Logo.draw(e.logo or e.team, 24, y + 4, 32, 1, 1, true)
+          txt("COACH " .. e.coach, 62, y + 7, "white")
+          txt(T[e.team].city .. " " .. (e.name or T[e.team].name), 62, y + 19, "cream")
+          txt(e.year .. (e.phase == "off" and " OFFSEASON" or (e.phase == "post" and " PLAYOFFS" or " WEEK " .. e.week)), 296, y + 5, "sun", "right")
+          txt(e.record, 296, y + 16, "white", "right")
+          if e.titles > 0 then txt(e.titles .. (e.titles == 1 and " TITLE" or " TITLES"), 296, y + 27, "lime", "right") end
         else
-          txt("SLOT " .. i, 26, y + 8, "slate")
-          txt("EMPTY. START A NEW CAREER.", 26, y + 20, on and "white" or "slate")
+          txt("SLOT " .. i, 26, y + 7, "slate")
+          txt("EMPTY. START A NEW CAREER.", 26, y + 19, on and "white" or "slate")
         end
       end
-      do
-        local y, on = 170, self.sel == 4
+      for i, x in ipairs(extras) do
+        local y, on = 154 + (i - 1) * 30, self.sel == i + 3
         skin.panel(14, y, 292, 26, on and 1 or 0.5)
         if on then
           retro.rect(14, y + 2, 292, 24, "steel", 0.45)
@@ -1467,10 +1629,10 @@ return function(O)
           skin.plate(17, y, 2, 26, skin.colors[2])
         end
         gui.logo(gui.LEAGUE, 26, y + 5, 16)
-        txt("EXHIBITION GAME", 48, y + 5, on and "white" or "cream")
-        txt("ANY TWO CLUBS, ONE GAME. NOTHING IS KEPT.", 48, y + 15, "slate")
+        txt(x[1], 48, y + 5, on and "white" or "cream")
+        txt(x[2], 48, y + 15, "slate")
       end
-      local hints = { { "A", self.sel == 4 and "SET IT UP" or (info[self.sel] and "CONTINUE" or "NEW CAREER") } }
+      local hints = { { "A", self.sel > 3 and extras[self.sel - 3][3] or (info[self.sel] and "CONTINUE" or "NEW CAREER") } }
       if info[self.sel] then hints[2] = { "X", "DELETE" } end
       gui.hints(hints)
     end

@@ -55,7 +55,7 @@ local throwAway, startMove -- set further down
 
 local function quadsOf(sh)
   local m, q = sh.meta, { ball = {} }
-  for row = 0, 3 do
+  for row = 0, m.rows.n - 1 do
     q[row] = {}
     for f = 0, m.frames.cheer + m.frames.cheerN - 1 do
       q[row][f] = sprites.quad(sh, f * m.cw, row * m.ch, m.cw, m.ch)
@@ -176,10 +176,12 @@ local function defence(o)
   local function zone(d, dx, y, deep)
     d.assign = { type = "zone", x = at(dx), y = y, deep = deep }
   end
+  -- The nearest receiver nobody has yet. For the coach's defence a back is the last to be picked up, so when a
+  -- call runs out of men it is the back who is left alone, not a receiver already downfield.
   local function nextFree(y)
     local best, bd
     for _, p in ipairs(S.eligible) do
-      local dd = abs(p.y - y)
+      local dd = abs(p.y - y) + (S.ai and p.pos == "RB" and 100 or 0)
       if not taken[p] and (not best or dd < bd) then best, bd = p, dd end
     end
     return best
@@ -632,16 +634,23 @@ local function predict(p, T)
   return clamp(x, 1, 118.5), clamp(y, 1.5, WID - 1.5)
 end
 
--- Runs to where the carrier will be, not to where he is. k scales the chaser's top speed.
+-- Runs to where the carrier will be, not to where he is. k scales the chaser's top speed. The coach's own men
+-- take a deeper angle on a runner (LEAD): aiming a little short, as the computer's defence does, a man as fast
+-- as the runner arrives a step late and can only follow him home.
+local LEAD = 1.05
 local function pursue(d, c, k)
   k = k or 1
   local tx, ty = c.x, c.y
+  local deep = S.ai and c.team == "off"
   for _ = 1, 3 do
-    local tt = min(2.5, dist(d.x, d.y, tx, ty) / (d.spd * k)) * 0.9
+    local tt = min(deep and 3.5 or 2.5, dist(d.x, d.y, tx, ty) / (d.spd * k)) * (deep and LEAD or 0.9)
     tx, ty = c.x + c.vx * tt, c.y + c.vy * tt
   end
   seek(d, clamp(tx, 0.5, 119.5), clamp(ty, 0.5, WID - 0.5), k)
 end
+
+-- How much likelier a pass by the computer's quarterback is to be intercepted than one of the coach's own.
+local PICKS = 2
 
 local function intercept(d)
   local b = S.ball
@@ -749,13 +758,14 @@ local function arrive()
       if jump == "pick" then u.state, u.timer = "stun", 0.9 end
       return catch(rec, hands == 2, lay)
     end
-    if c > 0.3 and jump ~= "swat" and random() < (0.08 + 0.22 * c * near.int / 100) * (near.hawk and 1.4 or 1) * (jump == "pick" and 2.6 or 1) then
+    -- The computer's quarterback is picked off more readily than the coach's own (PICKS).
+    if c > 0.3 and jump ~= "swat" and random() < (0.08 + 0.22 * c * near.int / 100) * (near.hawk and 1.4 or 1) * (jump == "pick" and 2.6 or 1) * (S.ai and PICKS or 1) then
       return intercept(near)
     end
     if jump == "swat" then say("SWATTED!", u, "lime") elseif jump == "dive" then say("KNOCKED AWAY!", u, "lime") end
     return finish("incomplete", { note = jump == "swat" and "SWATTED AWAY" or (jump == "dive" and "KNOCKED AWAY" or (c > 0.3 and "BROKEN UP" or "DROPPED")) })
   end
-  if near and nd <= 1.2 and jump ~= "swat" and random() < 0.3 * near.int / 70 * (jump == "pick" and 2 or 1) then return intercept(near) end
+  if near and nd <= (S.ai and 1.6 or 1.2) and jump ~= "swat" and random() < 0.3 * near.int / 70 * (jump == "pick" and 2 or 1) * (S.ai and PICKS or 1) then return intercept(near) end
   finish("incomplete", { note = "OFF TARGET" })
 end
 
@@ -771,7 +781,7 @@ local function flight()
     if d.state == "ok" and not b.tried[d] and dist(d.x, d.y, b.x, b.y) < 0.85 then
       b.tried[d] = true
       local r = random()
-      if r < 0.09 * d.int / 70 then return intercept(d) end
+      if r < 0.09 * d.int / 70 * (S.ai and PICKS or 1) then return intercept(d) end
       if r < 0.5 then
         say("BATTED!", d, "sun")
         return finish("incomplete", { note = "BATTED DOWN" })
@@ -822,7 +832,7 @@ local function throw(rec, power, lob, ax, ay)
   if not S.ai then rx, ry = input.stick("right") end
   local tx, ty, err, speed = aim(rec, th, (ax or 0) + rx * 3, (ay or 0) + ry * 3)
   S.thrown = { pl = rec.pl, kind = kind }
-  local ang, mag = random() * math.pi * 2, err * (random() + random()) * 0.6 * (S.aiHurry and 1.4 or 1)
+  local ang, mag = random() * math.pi * 2, err * (random() + random()) * 0.6 * (S.aiHurry and 1.7 or 1)
   tx = clamp(tx + math.cos(ang) * mag, 0.5, 119.5)
   ty = ty + math.sin(ang) * mag
   local far = dist(q.x, q.y, tx, ty)
@@ -833,7 +843,7 @@ local function throw(rec, power, lob, ax, ay)
     if e.state == "ok" and e.assign.type ~= "rush" then
       if e.assign.type == "man" and e.assign.target == rec then
         e.react = S.t + S.diff.react * (0.6 + random() * 0.5)
-      elseif dist(e.x, e.y, tx, ty) < 13 then
+      elseif dist(e.x, e.y, tx, ty) < (S.ai and 22 or 13) then
         e.react = S.t + S.diff.react * (0.9 + random() * 0.7)
       end
     end
@@ -967,7 +977,8 @@ local function aiPass()
     S.aiPanic = random()
     S.aiRead = min(S.aiRead, S.t)
     -- With a man bearing down it takes him a moment to get rid of it, and the throw is rushed.
-    if heat < 3.2 then S.aiHurry, S.aiT = true, S.t + 0.2 + random() * 0.2 end
+    -- A blitz gets there sooner than he expects.
+    if heat < (S.call == "blitz" and 4.2 or 3.2) then S.aiHurry, S.aiT = true, S.t + 0.2 + random() * (S.call == "blitz" and 0.35 or 0.2) end
   end
   if S.t < S.aiRead or S.t < S.aiT then return end
   S.aiT = S.t + 0.3
@@ -1165,6 +1176,22 @@ local function userTick(d)
   return true
 end
 
+-- The last man. A defender of the coach's with the runner coming straight at him and nobody else between the
+-- runner and the goal line does not fly at him: he gives a little ground, stays in front and squares up, so the
+-- tackle is surer. A runner going past him to one side he chases like anybody else. Returns true when it has
+-- moved him.
+local function contain(d, c)
+  if not S.ai or c.team ~= "off" or d == S.user or d.x < c.x + 2 then return false end
+  local gap = dist(d.x, d.y, c.x, c.y)
+  if gap < 3.4 or gap > 9 or abs(c.y + c.vy * 0.5 - d.y) > 3.5 then return false end
+  for _, e in ipairs(S.def) do
+    if e ~= d and e.state == "ok" and e.x > c.x and dist(e.x, e.y, c.x, c.y) < gap then return false end
+  end
+  d.squared = S.t
+  seek(d, min(119, d.x + 1.5), clamp(c.y + c.vy * 0.35, 1, WID - 1), 0.6)
+  return true
+end
+
 local function defTick(d)
   if d.state == "engaged" then return engagedTick(d) end
   if d.state ~= "ok" then return steer(d, 0, 0) end
@@ -1196,8 +1223,12 @@ local function defTick(d)
     if d.react and S.t >= d.react then return seek(d, S.ball.tx, clamp(S.ball.ty, 1, WID - 1), 1) end
     if d.assign.type == "rush" then return seek(d, S.ball.tx, clamp(S.ball.ty, 1, WID - 1), 0.5) end
   elseif c then
-    local running = (c ~= S.qb or S.scramble) and S.t >= S.readT + (d.pos == "CB" and 0.25 or 0)
-    if running then return pursue(d, c, S.diff.pursuit) end
+    -- A man of the coach's who was already breaking on the throw keeps coming once it is caught.
+    local running = (c ~= S.qb or S.scramble) and (S.t >= S.readT + (d.pos == "CB" and 0.25 or 0) or (S.ai and S.caught and d.react ~= nil))
+    if running then
+      if contain(d, c) then return end
+      return pursue(d, c, S.diff.pursuit)
+    end
     if d.assign.type == "rush" then return pursue(d, c) end
   end
   coverage(d)
@@ -1224,6 +1255,8 @@ local function tryTackle(d, c)
     p = p + min(2, help) * 0.07
     -- A dive is a surer tackle than an arm, and so, by less, is a hit he has set himself for.
     if d.lunge then p = p + 0.1 elseif hit then p = p + 0.04 end
+    -- The last man, squared up for it (contain).
+    if d.squared and S.t - d.squared < 0.8 then p = p + 0.1 end
     if speedOf(c) < 2.5 then p = p + 0.12 end
     if S.t - (c.lastBreak or -9) < 0.6 then p = p + 0.12 end
     p = clamp(p, 0.08, 0.97)
@@ -1615,7 +1648,27 @@ local function frameOf(p)
   return fr.stand
 end
 
--- One man: shadow, body in his skin tone, then jersey and helmet tinted with the kit.
+-- A kit on a body already drawn: jersey and helmet in the club's colours, and for a club that has them its own
+-- trousers and the marking on its helmet. kit: jersey, helmet, and optionally pants, design and trim.
+local function wear(sh, qd, kit, f, x, y, kx, ky)
+  local m = sh.meta
+  local r = m.rows
+  if kit.pants then
+    retro.color(kit.pants)
+    love.graphics.draw(sh.image, qd[r.pants][f], x, y, 0, kx, ky, m.ox, m.oy)
+  end
+  retro.color(kit.jersey)
+  love.graphics.draw(sh.image, qd[r.jersey][f], x, y, 0, kx, ky, m.ox, m.oy)
+  retro.color(kit.helmet)
+  love.graphics.draw(sh.image, qd[r.helmet][f], x, y, 0, kx, ky, m.ox, m.oy)
+  local d = kit.design and r.design[kit.design]
+  if d then
+    retro.color(kit.trim or "white")
+    love.graphics.draw(sh.image, qd[d][f], x, y, 0, kx, ky, m.ox, m.oy)
+  end
+end
+
+-- One man: shadow, body in his skin tone, then his kit.
 local function drawBody(p, sx, sy, f, face)
   if S.flip then face = -face end
   local sh, qd, k = art()
@@ -1623,10 +1676,7 @@ local function drawBody(p, sx, sy, f, face)
   local x, y = floor(sx * 2 + 0.5) / 2, floor(sy * 2 + 0.5) / 2
   love.graphics.setColor(1, 1, 1, 1)
   love.graphics.draw(sh.image, qd[m.rows.skin[p.skin]][f], x, y, 0, face * k, k, m.ox, m.oy)
-  retro.color(kit.jersey)
-  love.graphics.draw(sh.image, qd[m.rows.jersey][f], x, y, 0, face * k, k, m.ox, m.oy)
-  retro.color(kit.helmet)
-  love.graphics.draw(sh.image, qd[m.rows.helmet][f], x, y, 0, face * k, k, m.ox, m.oy)
+  wear(sh, qd, kit, f, x, y, face * k, k)
   return x, y
 end
 
@@ -1667,7 +1717,7 @@ end
 
 -- For the help pages: one man with his feet at screen x, y, from the close camera's set or, with small, the wide
 -- camera's. frame is a name from the sheet ("stand", "run", "wind", "catch", "dive" ...), step picks one stride
--- of "run", and kit is { jersey, helmet }.
+-- of "run", and kit is { jersey, helmet } with pants, design and trim if the club has them.
 function S.sketch(x, y, frame, face, kit, step, small)
   local sh, qd = closeSheet, closeQuads
   if small then sh, qd = sheet, quads end
@@ -1680,10 +1730,7 @@ function S.sketch(x, y, frame, face, kit, step, small)
   end
   love.graphics.setColor(1, 1, 1, 1)
   love.graphics.draw(sh.image, qd[m.rows.skin[1]][f], x, y, 0, face, 1, m.ox, m.oy)
-  retro.color(kit.jersey)
-  love.graphics.draw(sh.image, qd[m.rows.jersey][f], x, y, 0, face, 1, m.ox, m.oy)
-  retro.color(kit.helmet)
-  love.graphics.draw(sh.image, qd[m.rows.helmet][f], x, y, 0, face, 1, m.ox, m.oy)
+  wear(sh, qd, kit, f, x, y, face, 1)
 end
 
 -- The ball for the help pages, centred on x, y.

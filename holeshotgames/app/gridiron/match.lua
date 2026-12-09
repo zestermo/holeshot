@@ -108,8 +108,20 @@ end
 
 -- The visitors' kit: a white jersey under a helmet in their own colour. Against a home side in white helmets
 -- that would be the same two colours the other way up, so there they wear their second colour as the jersey,
--- unless it is pale or close to the home jersey.
+-- unless it is pale or close to the home jersey. A club with a change kit of its own (team.away, from the kit
+-- room) wears that, with its own helmet, unless its jersey is too like the home one; and nobody changes into
+-- white against a home side that plays in it.
 local function visitors(team, home)
+  local a = team.away
+  if a and a.jersey and apart(a.jersey, home.jersey) > 0.3 then
+    return { jersey = a.jersey, helmet = team.helmet, pants = a.pants, trim = team.trim, design = team.design }
+  end
+  if apart(home.jersey, "white") < 0.35 and apart(team.jersey, "white") >= 0.35 then
+    return { jersey = team.jersey, helmet = team.helmet, pants = team.pants, trim = team.trim, design = team.design }
+  end
+  if a then
+    return { jersey = "white", helmet = team.helmet, pants = a.pants, trim = team.trim, design = team.design }
+  end
   local second = team.helmet
   if apart(home.helmet, "white") < 0.35 and apart(second, "white") >= 0.35 and apart(second, home.jersey) > 0.45 then
     return { jersey = second, helmet = team.jersey }
@@ -117,6 +129,9 @@ local function visitors(team, home)
   return { jersey = "white", helmet = team.jersey }
 end
 
+-- o.practice names a drill instead of a game: "offence", "defence" (with o.they "run" or "pass" to limit what the
+-- other side calls), "fg", "punt" or "return". A drill has no clock, score, flags or change of possession: every
+-- repetition starts from the same spot, and B in a huddle or on a result calls o.done().
 -- o: C (career), me and opp (team ids), home (the player is at home), playoff, qlen, diff, key (save name for the
 -- checkpoint), resume (a checkpoint to carry on from), done(result).
 function M.begin(o)
@@ -165,6 +180,21 @@ function M.begin(o)
   end
   self.g = love.math.newRandomGenerator(o.seed or os.time(), 7)
   self.box = {}
+  self.prac, self.pracN = o.practice, 0
+  if self.prac then
+    self.m = {
+      q = 1, clock = 0, me = 0, opp = 0, down = 1, togo = 10, yl = 30, toMe = 0, run = false, conv = false,
+      first = "me", ot = false, otN = 0, mine = {}, theirs = {},
+    }
+    if self.prac == "defence" then self.duser = max(1, self.duser) end
+    F.snapTo(40, MID, 0)
+    sfx.play("whistle")
+    self.showSim = false
+    -- The drill starts from a banner, not from here: a kicking drill opens a screen of its own, which has to go
+    -- on top of this one.
+    self:banner("PRACTICE", "sun", 1.1, function() self:drill() end, o.title)
+    return self
+  end
   local first = self.g:random(2) == 1 and "me" or "opp"
   self.m = {
     q = 1, clock = self.qlen, me = 0, opp = 0, down = 1, togo = 10, yl = 25, toMe = 3, run = false, conv = false,
@@ -177,6 +207,55 @@ function M.begin(o)
     self:begin2(first, "kick")
   end, (o.home and "AT " or "AWAY AT ") .. (o.home and self.me or self.opp).stadium)
   return self
+end
+
+-- Sets up the next repetition of the drill.
+local FG_FROM = { 87, 77, 67 } -- the yard lines for kicks of 30, 40 and 50 yards
+function M:drill()
+  local m, p = self.m, self.prac
+  m.down, m.togo, m.run, m.conv, m.me, m.opp, m.yl = 1, 10, false, false, 0, 0, 30
+  self.pracN = self.pracN + 1
+  if p == "defence" then
+    self.dr = D.new(self.theirs, self.mine, 30, {}, {})
+    self.simDrive = false
+    return self:defHuddle()
+  elseif p == "fg" then
+    m.yl = FG_FROM[(self.pracN - 1) % #FG_FROM + 1]
+    return self:fieldGoal()
+  elseif p == "punt" then
+    m.yl = 35
+    return self:punt()
+  elseif p == "return" then
+    return self:kickReturn()
+  end
+  self:toHuddle()
+end
+
+-- A drill's play is over: say what happened and line up again. def: the coach's side was defending.
+function M:pracOver(r, def)
+  local from = def and self.dr.yl or self.m.yl
+  local g = clamp(round((r.spot or 10 + from) - 10), 1, 99) - from
+  local good, text, sub = nil, nil, nil
+  if r.kind == "td" then
+    text, good = "TOUCHDOWN!", not def
+  elseif r.kind == "int" then
+    text, good, sub = def and "INTERCEPTED!" or "INTERCEPTED", def, r.intBy and "BY " .. D.last(r.intBy) or nil
+  elseif r.kind == "fumble" and r.lost then
+    text, good = "FUMBLE LOST", def
+  elseif r.kind == "incomplete" then
+    text, good = r.note or "INCOMPLETE", def
+  elseif r.sack then
+    text, good, sub = "SACKED", def, gainText(g)
+  elseif r.kind == "downed" then
+    text = "DOWNED"
+  elseif self.prac == "return" then
+    text, good = "RETURNED " .. max(0, round(r.spot - S.landing[1])) .. " YARDS", r.spot - S.landing[1] >= 25
+  else
+    text = gainText(g)
+    if g >= 10 then good, sub = not def, "FIRST DOWN" elseif g <= 0 then good = def end
+  end
+  sfx.play(good == true and "select" or "whistle")
+  self:banner(text, good == nil and "white" or (good and "lime" or "coral"), 1.6, function() self:drill() end, sub)
 end
 
 function M:checkpoint(at, oppYl)
@@ -236,7 +315,7 @@ function M:snap()
   local m = self.m
   if m.run then m.clock = min(m.clock, max(1, m.clock - RUNOFF)) end
   m.run = false
-  if not m.conv then
+  if not m.conv and not self.prac then
     -- A flag before the snap: somebody moved early.
     local roll = self.g:random()
     if roll < 0.011 * self:sloppy() then return self:flag("FALSE START", -5, false, "ON " .. self.me.city) end
@@ -269,6 +348,7 @@ end
 -- or "drive" (the opponent's drive carries on).
 function M:begin2(n, yl)
   local m = self.m
+  if self.prac then return self:drill() end
   if yl == "kick" then
     self:checkpoint("kick", n)
     if n == "me" then return self:kickReturn() end
@@ -315,6 +395,7 @@ end
 -- Moves on after a play. A change of possession (n is "me" or "opp") ends a drive, which matters in overtime.
 function M:next(n, yl)
   local m = self.m
+  if self.prac then return self:drill() end
   if m.ot and (n == "me" or n == "opp") then
     m.otN = m.otN + 1
     if m.me ~= m.opp and m.otN >= 2 then return self:final() end
@@ -382,6 +463,7 @@ end
 
 function M:playOver(r)
   local m = self.m
+  if self.prac then return self:pracOver(r, false) end
   local n, yl, text, color, sound, sub = "huddle", nil, nil, "white", "whistle", nil
   if not m.conv then
     local roll = self.g:random()
@@ -607,6 +689,7 @@ end
 
 function M:returnOver(r)
   local m = self.m
+  if self.prac then return self:pracOver(r, false) end
   local spot = clamp(round(r.spot - 10), 1, 99)
   if r.kind == "td" then
     m.me = m.me + 6
@@ -691,6 +774,7 @@ end
 local function oppPlay(self)
   local d = self.dr
   local pass = self.g:random() < D.passChance(d, self:ctx())
+  if self.o.they then pass = self.o.they == "pass" end
   local short = d.togo <= 1 or d.yl >= 97
   local pool = {}
   for _, p in ipairs(book.plays) do
@@ -705,7 +789,7 @@ end
 function M:defHuddle()
   local d = self.dr
   -- A fourth-down kick or a flag is settled before anybody lines up.
-  local ev = D.before(d, self:ctx(), self.g, self.diff.opp)
+  local ev = not self.prac and D.before(d, self:ctx(), self.g, self.diff.opp)
   if ev then return self:driveEvent(ev) end
   self.oppPlay = oppPlay(self)
   self.dseed = self.g:random(1, 2000000000)
@@ -739,6 +823,7 @@ function M:simRest()
 end
 
 function M:defOver(r)
+  if self.prac then return self:pracOver(r, true) end
   local ev = D.live(self.dr, r)
   local loss = ev.kind == "sack" and (ev.gain or 0) <= -6
   ev.big = self:replays() == "big" and (ev.done == "int" or ev.done == "fumble" or ev.done == "safety" or loss)
@@ -898,7 +983,7 @@ function M:update(dt)
     F.follow(dt, self:los(), MID, mode == "huddle" and -9 or 8, 4)
   elseif mode == "live" then
     S.update(dt)
-    if S.phase == "live" and not self.m.conv then self.m.clock = max(0, self.m.clock - dt) end
+    if S.phase == "live" and not self.m.conv and not self.prac then self.m.clock = max(0, self.m.clock - dt) end
     local x, y, lead = S.focus()
     F.follow(dt, x, y, lead, 6)
     if S.phase == "done" then self:playOver(S.result) end
@@ -958,6 +1043,10 @@ end
 
 function M:action(a)
   local mode, m = self.mode, self.m
+  if self.prac and a == "b" and (mode == "huddle" or mode == "dhuddle" or mode == "after") then
+    sfx.play("back")
+    return self.o.done()
+  end
   if mode == "huddle" then
     local pg = self.pages[self.page]
     local list = pg.plays or pg.special
@@ -1010,7 +1099,7 @@ function M:action(a)
       self:defPreview()
     elseif a == "a" then
       self:defSnap()
-    elseif a == "x" then
+    elseif a == "x" and not self.prac then
       self:simRest()
     end
   elseif mode == "dlive" then
@@ -1096,7 +1185,7 @@ local function drawHud(self)
   retro.text(self.opp.abbr, retro.W - 22, 3, { align = "right", c = "white", shadow = true })
   score(m.opp, retro.W - 54, hud.tOpp)
   retro.rect(0, bar, retro.W, 1, "black")
-  retro.text((m.q > 4 and "OT" or "Q" .. m.q) .. "  " .. clockText(m.clock), retro.W / 2, 3, { align = "center", c = "sun" })
+  retro.text(self.prac and "PRACTICE" or ((m.q > 4 and "OT" or "Q" .. m.q) .. "  " .. clockText(m.clock)), retro.W / 2, 3, { align = "center", c = "sun" })
 
   local line
   if m.conv then
@@ -1161,6 +1250,7 @@ local function drawFooter(self)
   if mode == "huddle" then
     hints = { { "A", "CALL IT" }, { "L-R", "PAGE" } }
     if m.run and m.toMe > 0 and not m.conv then hints[#hints + 1] = { "SEL", "TIMEOUT" } end
+    if self.prac then hints[#hints + 1] = { "B", "DRILLS" } end
   elseif mode == "presnap" then
     hints = { { "A", "HIKE" }, { "B", "HUDDLE" }, { "Y", "ROUTES" } }
   elseif mode == "return" then
@@ -1174,7 +1264,7 @@ local function drawFooter(self)
   elseif mode == "replay" then
     hints = { { "A", "SKIP" } }
   elseif mode == "dhuddle" then
-    hints = { { "A", "SNAP" }, { "D-PAD", "CALL" }, { "L/R", "PLAY AS" }, { "X", "SIM DRIVE" } }
+    hints = { { "A", "SNAP" }, { "D-PAD", "CALL" }, { "L/R", "PLAY AS" }, self.prac and { "B", "DRILLS" } or { "X", "SIM DRIVE" } }
   elseif mode == "dlive" then
     local st = S.defending()
     if st == "back" then
@@ -1208,8 +1298,9 @@ local function drawFooter(self)
       retro.rect(retro.W / 2 - 40, F.TOP + F.VIEW + 3, 80 * max(0, S.stamina) / S.STAMINA, 2, "lime")
     end
   elseif mode == "after" then
-    hints = { { "A", "NEXT" } }
+    hints = { { "A", self.prac and "AGAIN" or "NEXT" } }
     if self.showSim and S.canReplay() then hints[2] = { "Y", "REPLAY" } end
+    if self.prac then hints[#hints + 1] = { "B", "DRILLS" } end
   elseif mode == "pat" then
     hints = { { "A", "CHOOSE" } }
   elseif mode == "drive" then

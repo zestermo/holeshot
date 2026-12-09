@@ -474,6 +474,99 @@ function O.exhibition()
   return gui.push(s)
 end
 
+-- The practice field: one drill at a time against a sparring side, with no clock, no score and no flags. Every
+-- repetition starts from the same spot, and B in a huddle or on a result comes back here.
+local DRILLS = {
+  { "OFFENCE", "offence", nil, "Any play in the book from your own 30. Every snap is first and ten: throw, catch and run until it feels right." },
+  { "DEFENCE: ANY PLAY", "defence", nil, "They snap it from their 30 and you play a defender: hit, dive, switch, swat and intercept." },
+  { "DEFENCE: RUNS", "defence", "run", "They hand it off every time. Fight off the block, close on the runner and bring him down." },
+  { "DEFENCE: PASSES", "defence", "pass", "They throw every time. Get under the ball and catch it, swat it or dive at it." },
+  { "FIELD GOALS", "fg", nil, "Kicks of 30, 40 and 50 yards in turn, in today's wind." },
+  { "PUNTS", "punt", nil, "Punts from your own 35: aim for the corner and keep it out of the end zone." },
+  { "KICK RETURNS", "return", nil, "Field the kickoff and run it back behind your wall." },
+}
+
+function O.practice()
+  local X = K.new({ seed = 20270911, coach = "COACH", team = 1 })
+  X.dynOn = false
+  C = X
+  local set = save.exists("gridiron_practice") and save.load("gridiron_practice") or {}
+  local e = { me = set.me or 1, drill = math.min(set.drill or 1, #DRILLS), di = set.di or 2 }
+  local rows = {
+    { "YOUR CLUB", function() return T[e.me].city .. " " .. T[e.me].name end, function(d) e.me = (e.me - 1 + d) % 32 + 1 end, true },
+    { "DRILL", function() return DRILLS[e.drill][1] end, function(d) e.drill = (e.drill - 1 + d) % #DRILLS + 1 end },
+    { "LEVEL", function() return M.DIFFS[e.di].name end, function(d) e.di = (e.di - 1 + d) % #M.DIFFS + 1 end },
+    { "TAKE THE FIELD" },
+  }
+  local s = { sel = 2 }
+  local function start()
+    save.store("gridiron_practice", e)
+    local opp = e.me % 32 + 1
+    X.team, X.di, X.assist, X.defend = e.me, e.di, true, true
+    X.seed, X.week = os.time() % 100000000, love.math.random(1, L.WEEKS)
+    dress()
+    local scene = O.conditions({ h = e.me, a = opp })
+    scene.weather = "clear"
+    F.setScene(scene)
+    local d = DRILLS[e.drill]
+    app.wipe(function()
+      gui.push(M.begin({
+        C = X, me = e.me, opp = opp, home = true, qlen = 60, diff = M.level(e.di, 0), ddiff = M.defLevel(e.di, 0),
+        practice = d[2], they = d[3], title = d[1],
+        done = function() app.wipe(function() gui.pop() end) end,
+      }))
+    end)
+  end
+  function s:resume()
+    C = X
+    dress()
+  end
+  function s:action(a)
+    local row = rows[self.sel]
+    if a == "up" or a == "down" then
+      self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % #rows + 1
+      sfx.play("move")
+    elseif (a == "left" or a == "right") and row[3] then
+      row[3](a == "left" and -1 or 1)
+      sfx.play("move")
+    elseif (a == "l" or a == "r") and row[4] then
+      row[3](a == "l" and -4 or 4)
+      sfx.play("move")
+    elseif a == "a" and row[3] then
+      row[3](1)
+      sfx.play("move")
+    elseif a == "a" or a == "x" then
+      sfx.play("select")
+      start()
+    elseif a == "b" then
+      sfx.play("back")
+      gui.pop()
+    end
+  end
+  function s:draw()
+    gui.frame("PRACTICE", "NO CLOCK, NO SCORE", O.accent(e.me))
+    gui.logo(e.me, retro.W / 2 - 24, 30, 48)
+    skin.head(DRILLS[e.drill][1], retro.W / 2, 82, { align = "center", c = "sun" })
+    for i, line in ipairs(retro.wrap(DRILLS[e.drill][4], 280)) do txt(line, retro.W / 2, 96 + i * 10, "cream", "center") end
+    for i, r in ipairs(rows) do
+      local y = 146 + (i - 1) * 13
+      local on = i == self.sel
+      if on then
+        skin.plate(10, y - 2, 300, 11, skin.colors[1])
+        skin.plate(10, y - 2, 2, 11, skin.colors[2])
+      end
+      if r[2] then
+        txt(r[1], 18, y, on and "white" or "slate")
+        txt((on and "< " or "") .. r[2]() .. (on and " >" or ""), 304, y, on and "white" or "cream", "right")
+      else
+        txt(r[1], retro.W / 2, y, on and "white" or "sun", "center")
+      end
+    end
+    gui.hints({ { "D-PAD", "CHANGE" }, { "X", "TAKE THE FIELD" }, { "B", "BACK" } })
+  end
+  return gui.push(s)
+end
+
 local function simulate(gm, home, index)
   local res = K.simGame(C, gm, index, C.phase == "post")
   finish(gm, home, index, res, res.stat[home and 1 or 2], res.stat[home and 2 or 1])
@@ -1025,8 +1118,11 @@ dress = function()
   skin.colors = { main, trim }
 end
 
+O.dress = dress
+
 function O.open(career)
   C = career
+  T.custom(C.club)
   dress()
   gui.reset()
   if C.fan then return O.fantasy() end

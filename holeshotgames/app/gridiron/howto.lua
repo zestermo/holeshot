@@ -392,8 +392,8 @@ return {
   {
     title = "THE CLUB",
     text = {
-      "You are coach, general manager and owner: you run the club between games and play its matches.",
-      "Exhibition, on the careers screen, is one game between any two clubs.",
+      "Take over a club or found your own, with its name, emblem and kit. You run it between games and play its matches.",
+      "The careers screen also has Exhibition, one game between any two clubs, and the Practice Field: any drill, with no clock and no score.",
       "Fourth down: the Special page of the huddle has the punt and the field goal.",
       "Big plays are replayed, and Y on a result shows it again.",
       "Settings, in the office, turns the move pad, the defender and the passing help on or off.",

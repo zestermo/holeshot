@@ -84,7 +84,7 @@ function K.save(C)
   r.last = C.slot
   r["s" .. C.slot] = {
     coach = C.coach, team = C.team, year = C.year, week = C.week, phase = C.phase, record = L.record(t),
-    titles = #(C.hist.titles or {}),
+    titles = #(C.hist.titles or {}), name = C.club and C.club.name, logo = C.club and C.club.logo,
   }
   save.store("gridiron", r)
 end
