@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import faces
+import boxart
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -842,101 +843,6 @@ def openttd():
     return c
 
 
-def football(w=66, h=40):
-    """A football drawn at its final size, lit from the top left."""
-    im = Image.new("RGBA", (w + 4, h + 4), (0, 0, 0, 0))
-    def lens(dx, dy, grow):
-        pts = []
-        for i in range(41):
-            t = i / 40 * math.pi
-            pts.append((2 + dx + w / 2 - math.cos(t) * (w / 2 + grow), 2 + dy + h / 2 - math.sin(t) ** 0.8 * (h / 2 + grow)))
-        for i in range(41):
-            t = i / 40 * math.pi
-            pts.append((2 + dx + w / 2 + math.cos(t) * (w / 2 + grow), 2 + dy + h / 2 + math.sin(t) ** 0.8 * (h / 2 + grow)))
-        return pts
-    whole = Image.new("L", im.size, 0)
-    ImageDraw.Draw(whole).polygon(lens(0, 0, 0), fill=255)
-    def layer(color, pts=None, box=None):
-        m = Image.new("L", im.size, 0)
-        d = ImageDraw.Draw(m)
-        if pts:
-            d.polygon(pts, fill=255)
-        else:
-            d.rectangle(box, fill=255)
-        im.paste(Image.new("RGBA", im.size, col(color)), (0, 0), Image.fromarray(np.minimum(np.array(m), np.array(whole))))
-    layer("#5a3320", lens(0, 0, 0))
-    layer("#a8663c", lens(-2, -4, -1))
-    layer("#c98552", lens(-5, -9, -6))
-    for x in (0.17, 0.83):
-        layer("#f6efe0", box=(2 + w * x - 2, 0, 2 + w * x + 1, h + 4))
-    d = ImageDraw.Draw(im)
-    d.rectangle((2 + w * 0.36, 2 + h * 0.26, 2 + w * 0.64, 2 + h * 0.26 + 1), fill=col("#f6efe0"))
-    for k in range(5):
-        x = 2 + w * (0.38 + k * 0.06)
-        d.rectangle((x, 2 + h * 0.26 - 3, x + 1, 2 + h * 0.26 + 4), fill=col("#f6efe0"))
-    return outlined(pad(im, 2), INK, 1)
-
-
-def gridiron():
-    c = Cover()
-    c.fill(YS / 104.0, ["#0b1030", "#1b2a6b", "#3b4fb0", "#8a6fd0"], 8)
-    c.stars(36, 11, y1=64)
-    c.rays(60, 100, 12, "#ffd23f", 0.3, spin=0.2, r0=18)
-    for x in (10, 110):
-        c.glow(x, 44, 40, "#fff6d0", 0.9)
-        c.rect(x - 1, 44, x + 1, 104, "#0b1030")
-        c.rect(x - 7, 38, x + 7, 46, "#fff6d0")
-    c.glow(60, 100, 56, "#ffe9a0", 0.8)
-    turf = YS >= 104
-    c.fill((YS - 104) / 56.0, ["#1f7a3a", "#2e9c46", "#48b85a"], 5, turf)
-    stripe = turf & (np.floor((XS - 60) / np.maximum(1.0, (YS - 58) * 0.26) + 100) % 2 == 0)
-    c.tint(stripe, "#0f4a24", 0.35)
-    for k in range(-5, 6):
-        x0, x1 = 60 + k * 12, 60 + k * 15 * 2.2
-        c.poly([(x0, 104), (x0 + 1, 104), (x1 + 2, 160), (x1, 160)], "#e8f5e0")
-    c.rect(0, 103, 120, 105, "#e8f5e0")
-    for x in (40, 78):
-        c.rect(x, 56, x + 2, 90, "#ffd23f")
-    c.rect(40, 88, 80, 90, "#ffd23f")
-    c.rect(59, 88, 61, 104, "#c98a12")
-    c.paste(football().rotate(28, Image.NEAREST, expand=True), 60, 110, "#0b1030", 3, 5)
-    c.vignette(0.6)
-    c.paste(slab(110, 22, "#8f1d1d", 8, "#2a0d0d"), 60, 22)
-    c.paste(logo("GRIDIRON", "impact.ttf", 27, ["#fff8c8", "#ffd23f", "#f08c2e"], "#101530", 2, "#070a1c", 3, edge="#ffffff", max_w=106, spacing=1), 60, 22)
-    c.paste(logo("DYNASTY", "ariblk.ttf", 15, ["#ffffff", "#dfe6f5", "#9fb0d8"], "#101530", 2, "#070a1c", 2, max_w=96, spacing=2), 60, 45)
-    return c
-
-
-def crown_country():
-    c = Cover()
-    c.fill(YS / 118.0, ["#2a1a4a", "#7a3a7a", "#e0705a", "#ffd98a"], 9)
-    c.rays(60, 92, 14, "#fff1b8", 0.3, spin=0.1, r0=20)
-    c.glow(60, 92, 60, "#fff1b8", 0.9)
-    def diamond(cx, cy, hw, hh):
-        return [(cx, cy - hh), (cx + hw, cy), (cx, cy + hh), (cx - hw, cy)]
-    c.poly([(2, 122), (60, 151), (118, 122), (118, 160), (2, 160)], "#3a2a1c")
-    c.poly([(2, 122), (60, 151), (60, 160), (2, 160)], "#5a3f26")
-    top = (np.abs(XS - 60) / 58.0 + np.abs(YS - 122) / 29.0) <= 1
-    c.fill((YS - 93) / 58.0, ["#3f9a48", "#57b93f", "#8fd14a"], 5, top)
-    sky = c.px.copy()
-    for k in range(-3, 4):
-        x, y = 60 + k * 14.5, 93 + k * 7.25
-        c.poly([(x - 58, y + 29), (x, y), (x + 0.6, y), (x - 57.4, y + 29)], "#2f7d3a")
-        c.poly([(x + 58, y + 29), (x, y), (x - 0.6, y), (x + 57.4, y + 29)], "#2f7d3a")
-    for cx, cy, colr in ((24, 122, "#e6c64a"), (38.5, 129, "#d9b23a"), (96, 122, "#e6c64a"), (81.5, 129, "#d9b23a")):
-        c.poly(diamond(cx, cy, 14, 7), colr)
-        for i in (-4, 0, 4):
-            c.poly([(cx - 7 + i, cy + i / 2 + 3.5), (cx + 7 + i, cy + i / 2 - 3.5), (cx + 7.6 + i, cy + i / 2 - 3.2), (cx - 6.4 + i, cy + i / 2 + 3.8)], "#a8862a")
-    c.poly([(56, 122), (64, 122), (64, 148), (60, 150), (56, 148)], "#c9b58a")
-    c.px[~top] = sky[~top]
-    c.paste(at(0.9, castle, "#d9d3c2", "#9a917c"), 60, 100, "#2a4a2a", 2, 3)
-    c.vignette(0.55)
-    c.paste(at(0.5, crown), 60, 12, "#2a1a4a", 1, 2)
-    c.paste(logo("CROWN", "georgiab.ttf", 27, ["#fff8c8", "#ffd23f", "#d98a12"], "#2a1a4a", 2, "#160c2c", 3, arc=-3, edge="#ffffff", max_w=104, spacing=1), 60, 36)
-    c.paste(logo("& COUNTRY", "georgiab.ttf", 13, ["#ffffff", "#fff3c4", "#ffd98a"], "#2a1a4a", 2, "#160c2c", 2, max_w=100, spacing=1), 60, 56)
-    return c
-
-
 def wordmark():
     text = logo("HOLESHOT", "impact.ttf", 46, ["#fff6d0", "#ffb000", "#e86a10"], "#0c0d12", 3, "#e3262e", 4, max_w=400, edge="#ffffff", spacing=2)
     w, h = text.size
@@ -970,8 +876,8 @@ COVERS = {
     "last-hand": lasthand,
     "hi-lo-heist": heist,
     "showdown": showdown,
-    "gridiron-dynasty": gridiron,
-    "crown-and-country": crown_country,
+    "gridiron-dynasty": boxart.gridiron,
+    "crown-and-country": boxart.crown_country,
 }
 
 # With cover ids as arguments, only those covers are drawn; with none, everything is, plus the logo and preview.
@@ -986,10 +892,14 @@ sheet = Image.new("RGB", ((W * 2 + 8) * COLS + 8, (H * 2 + 8) * math.ceil(len(CO
 for i, (name, fn) in enumerate(COVERS.items()):
     if ONLY and name not in ONLY:
         continue
-    im = fn().image()
-    frame = ImageDraw.Draw(im)
-    frame.rectangle((0, 0, W - 1, H - 1), outline=tuple(int(v) for v in rgb(INK)))
-    big = im.resize((W * 2, H * 2), Image.NEAREST)
+    im = fn()
+    if isinstance(im, Cover):
+        im = im.image()
+        frame = ImageDraw.Draw(im)
+        frame.rectangle((0, 0, W - 1, H - 1), outline=tuple(int(v) for v in rgb(INK)))
+        big = im.resize((W * 2, H * 2), Image.NEAREST)
+    else:
+        big = im  # boxart covers are painted at full size
     big.save(OUT / (name + ".png"))
     sheet.paste(big, (8 + (i % COLS) * (W * 2 + 8), 8 + (i // COLS) * (H * 2 + 8)))
 if not ONLY:

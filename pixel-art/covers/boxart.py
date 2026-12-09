@@ -152,7 +152,7 @@ def lettering(text, font, size, stops, outline=INK, ow=2, depth=0, depth_color=I
     m = Image.new("L", (int(tw) + 8, asc + desc + 4), 0)
     d = ImageDraw.Draw(m)
     x = 4
-    for ch in text:
+    for ch in (text if spacing else [text]):
         d.text((round(x), 2), ch, font=f, fill=255)
         x += f.getlength(ch) + spacing
     mask = np.array(m) > 120
@@ -204,7 +204,7 @@ def seal(base):
     d.polygon([(5, 300), (76, 300), (70, 315), (5, 315)], fill=rgba("#0c0d12"))
     d.rectangle((5, 300, 8, 315), fill=rgba("#e3262e"))
     d.rectangle((10, 300, 12, 315), fill=rgba("#ffb000"))
-    put(base, lettering("HOLESHOT", "impact.ttf", 13, ["#ffb000", "#ffb000"], "#0c0d12", 0, spacing=1), 42, 308)
+    put(base, lettering("HOLESHOT", "tahomabd.ttf", 10, ["#ffb000", "#ffb000"], "#0c0d12", 0, spacing=1), 42, 308)
 
 
 def frame(base):
@@ -534,5 +534,454 @@ def gridiron():
     return out.convert("RGB")
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Crown & Country: the king and his banner on a rise at sundown, the realm laid out below the castle.
+
+STONE = ["#f6d9a6", "#d9a98c", "#9a6f86", "#5e4470"]
+ROOF = ["#e0683e", "#b8423a", "#7a2a40"]
+GOLD = ["#8a5a10", "#d89a20", "#ffd95a", "#fff0b0"]
+HORIZON = 184
+
+
+def smooth(pts, times=3):
+    pts = [tuple(map(float, q)) for q in pts]
+    for _ in range(times):
+        out = [pts[0]]
+        for a, b in zip(pts, pts[1:]):
+            out.append(tuple(a[i] * 0.75 + b[i] * 0.25 for i in range(len(a))))
+            out.append(tuple(a[i] * 0.25 + b[i] * 0.75 for i in range(len(a))))
+        out.append(pts[-1])
+        pts = out
+    return pts
+
+
+def ribbon(pts):
+    """A path of (x, y, width) as a mask."""
+    pts = smooth(pts)
+    left, right = [], []
+    for i, (x, y, w) in enumerate(pts):
+        ax, ay = pts[max(0, i - 1)][:2]
+        bx, by = pts[min(len(pts) - 1, i + 1)][:2]
+        dx, dy = bx - ax, by - ay
+        n = math.hypot(dx, dy) or 1
+        left.append((x - dy / n * w / 2, y + dx / n * w / 2))
+        right.append((x + dy / n * w / 2, y - dx / n * w / 2))
+    return poly(left + right[::-1])
+
+
+def hill_y(x):
+    return 203 - 43 * np.exp(-((x - 174) / 44.0) ** 2)
+
+
+def sky(p):
+    p.px[:] = ramp(YS / 182.0, ["#1d1746", "#33215f", "#6a3278", "#b34a70", "#e87a55", "#ffb860", "#ffe6a0"])
+    sx, sy = 27, 129
+    ang = np.arctan2(YS - sy, XS - sx)
+    dist = np.hypot(XS - sx, YS - sy)
+    rays = np.clip(np.sin(ang * 17 + 0.6) * 0.6 + np.sin(ang * 41) * 0.4, 0, 1) * np.clip(1 - dist / 230, 0, 1)
+    p.light("#ffd080", rays * 0.20)
+    # clouds: long bars, purple above, lit from underneath
+    for seed, y0, span, thresh, size in ((4, 96, 34, 0.50, 80), (9, 132, 22, 0.52, 60), (13, 52, 40, 0.55, 110)):
+        n = noise(seed, size, 13)
+        a = np.clip((n - thresh) * 7, 0, 1) * np.clip(1 - np.abs(YS - y0) / span, 0, 1) ** 0.7
+        a = np.clip(a * 1.6, 0, 1)
+        under = np.clip((a - np.roll(a, -3, 0)) * 2.2, 0, 1)
+        warm = np.clip(1 - dist / 260, 0.15, 1)
+        body = ramp(np.clip(YS / 170, 0, 1), ["#3a2866", "#5c3478", "#94487a", "#c8607a"])
+        lit = ramp(warm, ["#e0707a", "#ff9c60", "#ffd890"])
+        p.fill(a > 0.02, body * (1 - under[..., None]) + lit * under[..., None], a * 0.92)
+    p.flare(sx, sy, 34, "#ffd890", 0.85)
+    p.fill(ellipse(sx, sy, 13, 13), "#fff6d8")
+    rng = np.random.default_rng(2)
+    for _ in range(26):
+        x, y = int(rng.integers(0, W)), int(rng.integers(0, 60))
+        p.px[y, x] = p.px[y, x] * 0.4 + rgb("#fff0e0") * 0.6
+
+
+def mountains(p):
+    far = 176 - 46 * (np.abs(np.sin(XS * 0.031 + 0.9)) * 0.55 + np.abs(np.sin(XS * 0.083 + 2.2)) * 0.30 + np.sin(XS * 0.27) * 0.05 + 0.10)
+    slope = np.gradient(far, axis=1)
+    m = (YS > far) & (YS < HORIZON + 4)
+    depth = (YS - far) / 40
+    p.fill(m, ramp(depth, ["#8a5290", "#b06a8c", "#e09a84"]))
+    p.fill(m & (slope > 0.12) & (depth < 0.5), "#ffc890", 0.45)
+    p.fill(m & (far < 146) & (YS - far < 5 + 3 * np.sin(XS * 0.9)) & (slope > -0.25), "#ffe8d0", 0.9)
+    p.fill(m & (far < 146) & (YS - far < 4) & (slope <= -0.25), "#c8a0c8", 0.8)
+    near = 184 - 24 * (np.abs(np.sin(XS * 0.045 + 3.9)) * 0.6 + np.abs(np.sin(XS * 0.12 + 1.0)) * 0.3 + 0.08)
+    slope = np.gradient(near, axis=1)
+    m = (YS > near) & (YS < HORIZON + 4)
+    p.fill(m, ramp((YS - near) / 24, ["#5c3a74", "#7c4a7c", "#b8708a"]))
+    p.fill(m & (slope > 0.1), "#f0a070", 0.35)
+    p.light("#ffc070", np.clip(1 - np.abs(YS - HORIZON) / 16, 0, 1) * 0.22)
+
+
+def fields(p):
+    d = np.maximum(YS - HORIZON, 0.5)
+    land = YS >= HORIZON
+    gz = 420.0 / d
+    warp = noise(31, 40, 22, 3) - 0.5
+    gx = (XS - 126) * gz / 42.0 + gz * 0.55 + warp * 16
+    rowf = np.log2(gz) * 2.3 + warp * 1.4
+    row = np.floor(rowf)
+    def h(a, b, k):
+        v = np.sin(a * 12.9898 + b * 78.233 + k * 37.719) * 43758.5453
+        return v - np.floor(v)
+    cw = 15.0
+    colf = (gx + h(row, 0, 1) * cw) / cw
+    col = np.floor(colf)
+    pick = h(row, col, 2)
+    pal = np.array([rgb(c) for c in ("#e8b848", "#c8b444", "#86a43c", "#58823a", "#a87044", "#f0d070", "#6c943a", "#d8a040")])
+    p.fill(land, pal[(pick * len(pal)).astype(int) % len(pal)])
+    kind = h(row, col, 5)
+    fx, fy = colf - col, rowf - row
+    along = (kind > 0.45) & ((fx * 5) % 1 < 0.38)
+    across = (kind <= 0.45) & (kind > 0.15) & ((fy * 4) % 1 < 0.35)
+    p.shade(land & (along | across), 0.22, "#3a2a1c")
+    hedge = (fx < 0.07) | (fy < 0.10)
+    p.fill(land & hedge & (d > 6), "#2f5230", 0.85)
+    p.fill(land & shift(hedge, 1, 1) & ~hedge & (d > 14), "#2a2040", 0.25)
+    blot = noise(40, 60, 16, 3)
+    p.shade(land, np.clip((blot - 0.5) * 1.6, 0, 0.2), "#3a2a5a")
+    p.light("#ffd070", land * np.clip((0.5 - blot) * 0.5, 0, 0.16))
+    p.fill(land, "#e8b47c", np.clip(1 - d / 46, 0, 1) ** 1.5 * 0.72)
+    # a dark belt of woodland where the plain meets the mountains
+    wood = land & (d < 5 + 4 * noise(8, 14, 4, 2))
+    p.fill(wood, "#7a5278", 0.55)
+    return land & hedge & (d > 8)
+
+
+def tree(p, x, y, r):
+    if r < 1.6:
+        p.fill(rect(x, y - 2, x + 2, y), "#2f5230")
+        p.fill(rect(x, y - 2, x + 1, y - 1), "#9cae44")
+        return
+    p.shade(ellipse(x + r * 1.9, y, r * 2.0, r * 0.45), 0.35, "#2a2040")
+    p.fill(rect(x, y - r * 0.6, x + 1.5, y + 0.5), "#2a1a1c")
+    top = ellipse(x, y - r * 1.3, r, r * 1.15)
+    p.fill(top, "#27472c")
+    p.fill(top & ellipse(x - r * 0.35, y - r * 1.55, r * 0.72, r * 0.7), "#5c8a38")
+    p.fill(top & ellipse(x - r * 0.5, y - r * 1.75, r * 0.4, r * 0.35), "#c2c04c")
+    p.fill(top & ~shift(top, 1, 0) & (YS < y - r * 1.1), "#ffd070")
+
+
+def tower(p, x0, x1, y0, y1, round_=True):
+    m = rect(x0, y0, x1, y1)
+    t = np.clip((XS - x0) / max(1, x1 - x0), 0, 1)
+    tone = t ** 0.9 if round_ else np.where(t < 0.42, 0.05, 0.72)
+    p.fill(m, ramp(tone, STONE))
+    p.shade(m & ((YS - y0) % 5 < 1) & (t > 0.1), 0.18, "#3d2b52")
+    p.fill(m & (XS < x0 + 1), "#fff0c8")
+    cap = rect(x0 - 1, y0 - 2, x1 + 1, y0 + 1)
+    for x in range(int(x0) - 1, int(x1) + 1, 4):
+        cap = cap | rect(x, y0 - 5, x + 2, y0 - 2)
+    p.fill(cap, ramp((XS - x0) / max(1, x1 - x0) * 0.8, STONE))
+    p.fill(rect(x0 - 1, y0 + 1, x1 + 1, y0 + 2), "#3d2b52", 0.6)
+
+
+def cone(p, x0, x1, y, h, lean=0.38):
+    cx = (x0 + x1) / 2
+    full = poly([(x0 - 2, y), (cx, y - h), (x1 + 2, y)])
+    litside = poly([(x0 - 2, y), (cx, y - h), (x0 + (x1 - x0) * lean, y)])
+    p.fill(full, ROOF[2])
+    p.fill(full & ~litside & (XS < cx + (x1 - x0) * 0.2), ROOF[1])
+    p.fill(litside, ROOF[0])
+    p.fill(full & ~shift(full, 1, 0) & litside, "#ffb070")
+
+
+def pennant(p, x, y, length, color="#b8243a", pole=9):
+    p.fill(rect(x, y, x + 1, y + pole), "#2a1a2c")
+    fl = poly([(x + 1, y), (x + 1 + length * 0.5, y + 1.5), (x + 1 + length, y + 0.5), (x + 1 + length * 0.55, y + 3.5), (x + 1, y + 5)])
+    p.fill(fl, color)
+    p.fill(fl & (YS < y + 2), "#f06a50", 0.6)
+
+
+def house(p, x, y, w, h, rh, steeple=False):
+    wall = rect(x, y - h, x + w, y)
+    p.fill(wall, "#f4dcae")
+    p.fill(wall & (XS >= x + w * 0.6), "#9a748c")
+    roof = poly([(x - 1, y - h), (x + w * 0.45, y - h - rh), (x + w + 1, y - h)])
+    p.fill(roof, ROOF[2])
+    p.fill(roof & poly([(x - 1, y - h), (x + w * 0.45, y - h - rh), (x + w * 0.45, y - h)]), ROOF[0])
+    p.fill(rect(x + 1, y - h + 2, x + 2, y - h + 4), "#3d2b52")
+    if w > 7:
+        p.fill(rect(x + w * 0.6 + 1, y - h + 2, x + w * 0.6 + 2, y - h + 4), "#ffd060")
+    if steeple:
+        p.fill(rect(x + 2, y - h - rh - 6, x + 5, y - h), "#f4dcae")
+        p.fill(rect(x + 4, y - h - rh - 6, x + 5, y - h), "#9a748c")
+        sp = poly([(x + 1, y - h - rh - 6), (x + 3.5, y - h - rh - 16), (x + 6, y - h - rh - 6)])
+        p.fill(sp, ROOF[1])
+        p.fill(sp & (XS < x + 3.5), ROOF[0])
+
+
+def castle(p):
+    hy = hill_y(XS)
+    hill = (YS > hy) & (YS < 210) & (hy < 201)
+    side = np.clip((XS - 140) / 80.0, 0, 1)
+    grass = ramp(side * 0.75 + (YS - hy) / 90, ["#c2be4c", "#8aa23c", "#557c3a", "#33543a", "#2a3a40"])
+    p.fill(hill, grass, np.clip((210 - YS) / 7, 0, 1))
+    p.shade(hill & (noise(51, 5, 3, 2) > 0.62), 0.22, "#2a3a40")
+    # crag under the walls
+    crag = poly([(138, 181), (143, 166), (150, 158), (204, 158), (211, 168), (216, 184), (200, 178), (184, 186), (166, 180), (150, 187)])
+    p.fill(crag, ramp((XS - 138) / 80 + (YS - 158) / 60, ["#e8b890", "#a8788a", "#6a4a72", "#3d2b52"]))
+    p.shade(crag & (noise(52, 6, 9, 2) > 0.6), 0.3, "#3d2b52")
+    # back to front: keep, hall, gate tower, curtain wall and its round towers
+    tower(p, 166, 184, 108, 160, round_=False)
+    for wy in (116, 128, 140):
+        p.fill(rect(170, wy, 172, wy + 4), "#3d2b52")
+        p.fill(rect(178, wy, 180, wy + 4), "#2a1a3a")
+    p.fill(rect(170, 128, 172, 132), "#ffd060")
+    cone(p, 168, 182, 103, 17)
+    pennant(p, 175, 76, 13, pole=11)
+    hall = rect(150, 132, 168, 160)
+    p.fill(hall, ramp(np.where(XS < 162, 0.08, 0.7), STONE))
+    hr = poly([(148, 132), (155, 121), (164, 121), (170, 132)])
+    p.fill(hr, ROOF[1])
+    p.fill(hr & poly([(148, 132), (155, 121), (160, 121), (158, 132)]), ROOF[0])
+    for wx in (153, 158):
+        p.fill(rect(wx, 138, wx + 2, 143), "#ffd060")
+    tower(p, 186, 198, 124, 160, round_=False)
+    p.fill(rect(190, 130, 192, 134), "#3d2b52")
+    tower(p, 146, 204, 146, 167, round_=False)
+    wall = rect(146, 146, 204, 167)
+    p.fill(wall, ramp((XS - 146) / 58.0 * 0.75 + 0.05, STONE))
+    p.shade(wall & ((YS - 146) % 5 < 1), 0.16, "#3d2b52")
+    gate = (rect(170, 154, 180, 167) | ellipse(175, 154, 5, 4)) & (YS < 167)
+    p.fill(grow(gate, 1) & (YS < 167), "#fff0c8")
+    p.fill(gate, "#2a1a3a")
+    for gx in (172, 175, 178):
+        p.fill(rect(gx, 151, gx + 1, 161) & gate, "#6e4f78")
+    for x0, top in ((141, 134), (200, 138)):
+        tower(p, x0, x0 + 11, top, 169)
+        cone(p, x0, x0 + 11, top - 5, 15)
+        p.fill(rect(x0 + 3, top + 8, x0 + 5, top + 13), "#3d2b52")
+        pennant(p, x0 + 5, top - 27, 9, pole=8)
+    # the town spilling down the sunny side
+    rng = np.random.default_rng(12)
+    homes = []
+    for i in range(22):
+        x = rng.uniform(98, 150)
+        base = float(hill_y(np.array(x))) + rng.uniform(3, 20) + max(0, (x - 138)) * 0.9
+        homes.append((base, x, rng.uniform(6, 10), rng.uniform(4, 6), rng.uniform(3, 5)))
+    for i, (base, x, w, hh, rh) in enumerate(sorted(homes)):
+        house(p, int(x), int(base), int(w), int(hh), int(rh), steeple=(i == 9))
+    for x, y in ((112, 192), (131, 183)):
+        puff = soft(ellipse(x + 3, y - 12, 3, 8).astype(float) + ellipse(x + 7, y - 22, 4, 6).astype(float), 2.5)
+        p.light("#ffe0c0", puff * 0.3)
+
+
+def windmill(p, x, y):
+    body = poly([(x - 5, y), (x - 3, y - 22), (x + 3, y - 22), (x + 5, y)])
+    p.fill(body, "#f4dcae")
+    p.fill(body & (XS > x), "#9a748c")
+    cap = poly([(x - 4, y - 22), (x, y - 28), (x + 4, y - 22)])
+    p.fill(cap, ROOF[1])
+    p.fill(cap & (XS < x), ROOF[0])
+    p.fill(rect(x - 1, y - 6, x + 1, y), "#3d2b52")
+    p.shade(ellipse(x + 14, y + 1, 14, 2.5), 0.35, "#2a2040")
+    hx, hy = x, y - 23
+    for k in range(4):
+        a = math.radians(24 + k * 90)
+        ex, ey = hx + math.cos(a) * 19, hy + math.sin(a) * 19
+        p.fill(stroke([(hx, hy), (ex, ey)], 1), "#3d2b52")
+        nx, ny = -math.sin(a) * 4.5, math.cos(a) * 4.5
+        sx, sy = hx + math.cos(a) * 5, hy + math.sin(a) * 5
+        sail = poly([(sx, sy), (ex, ey), (ex + nx, ey + ny), (sx + nx, sy + ny)])
+        p.fill(sail, "#fff0c8", 0.9)
+        p.fill(sail & ((XS + YS) % 3 < 1), "#9a748c", 0.7)
+
+
+def water(p):
+    river = ribbon([(246, 199, 2), (222, 204, 3), (196, 212, 4), (176, 224, 7), (169, 241, 12), (182, 258, 15), (206, 276, 20), (226, 298, 28), (236, 326, 36)])
+    p.fill(grow(river, 1) & ~river, "#33543a")
+    p.fill(river, ramp((YS - 199) / 120, ["#f4c4b4", "#d494ac", "#a870a4", "#7a56a0", "#4c3c84", "#2f2a5c"]))
+    p.fill(river & ((YS % 4) < 1) & (((XS + YS * 3) % 13) < 7), "#ffe8b8", 0.55)
+    p.fill(river & shift(~river, 2, 0), "#fff0c8", 0.7)
+    p.shade(river & shift(~river, -3, 0), 0.4, "#2a2040")
+    return river
+
+
+def road(p):
+    path = ribbon([(175, 167, 2), (170, 176, 2), (154, 186, 2), (146, 198, 3), (154, 212, 3), (158, 226, 4), (154, 242, 5), (140, 256, 6), (120, 264, 8), (110, 280, 10), (112, 298, 13), (128, 326, 17)])
+    path |= ribbon([(155, 238, 4), (170, 241, 4), (188, 246, 4), (208, 243, 5), (228, 236, 5), (246, 233, 5)])
+    p.fill(grow(path, 1) & ~path, "#6a5a3a", 0.6)
+    p.fill(path, ramp((YS - 166) / 150, ["#ffe2a8", "#f0c88c", "#d8a878", "#b88868"]))
+    # a two-arch bridge carries the east road over the river
+    side = poly([(157, 239), (183, 246), (183, 254), (157, 247)])
+    p.fill(side, ramp((XS - 157) / 26.0 * 0.6 + 0.25, STONE))
+    for ax in (164, 175):
+        p.fill(side & ellipse(ax, 251 + (ax - 170) * 0.27, 4, 5.5), "#2a1a3a")
+    deck = poly([(155, 235), (185, 243), (185, 246), (155, 238)])
+    p.fill(deck, "#f6d9a6")
+    p.fill(deck & ~shift(deck, 0, 1), "#fff6d8")
+    p.fill(deck & ~shift(deck, 0, -1), "#9a6f86")
+    return path
+
+
+def foreground(p):
+    edge = [(0, 252), (14, 248), (30, 251), (52, 256), (74, 257), (94, 264), (108, 278), (116, 298), (122, 320)]
+    rise = poly(edge + [(0, 320)])
+    p.fill(rise, ramp((YS - 248) / 80 + (XS / 400), ["#2c3a2a", "#1e2a26", "#161c24", "#10121c"]))
+    p.fill(rise & (noise(61, 14, 8, 3) > 0.58), "#2e2a44", 0.7)
+    for cx, cy, rw, rh in ((84, 290, 12, 7), (22, 276, 9, 5), (58, 304, 7, 4), (100, 310, 8, 6)):
+        rock = poly([(cx - rw, cy + rh), (cx - rw * 0.7, cy - rh * 0.4), (cx - rw * 0.1, cy - rh), (cx + rw * 0.7, cy - rh * 0.5), (cx + rw, cy + rh)]) & rise
+        p.fill(rock, ramp((XS - cx + rw) / (rw * 2.2) + (YS - cy + rh) / (rh * 5), ["#6a5a78", "#40385a", "#242238"]))
+        p.fill(rock & ~shift(rock, 1, 1), "#e8a868")
+    rng = np.random.default_rng(6)
+    for (x0, y0), (x1, y1) in zip(edge, edge[1:]):
+        steps = int(max(abs(x1 - x0), abs(y1 - y0)))
+        for i in range(steps):
+            x, y = x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps
+            p.fill(rect(x, y, x + 1.2, y + 1.6), "#ffc060")
+            if rng.random() < 0.55:
+                blade = stroke([(x, y + 1), (x + rng.uniform(-2, 3), y - rng.uniform(2, 6))], 1)
+                p.fill(blade, "#e8b048" if rng.random() < 0.6 else "#56703a")
+
+
+def king(p, x, y, k=1.3):
+    """Seen from behind, cloak blown towards the castle, the banner pole in his left hand. Units are his own; k sizes him."""
+    def P(pts):
+        return poly([(x + a * k, y + b * k) for a, b in pts])
+    def S(pts, w):
+        return stroke([(x + a * k, y + b * k) for a, b in pts], max(1, int(round(w * k))))
+    def E(a, b, rx, ry):
+        return ellipse(x + a * k, y + b * k, rx * k, ry * k)
+    def R(a0, b0, a1, b1):
+        return rect(x + a0 * k, y + b0 * k, x + a1 * k, y + b1 * k)
+    LX, LY = (XS - x) / k, (YS - y) / k
+    length, top_y = 62, -107
+    def wave(t):
+        return top_y + math.sin(t * 6.4 + 0.4) * 5 * (0.25 + t) + t * 5
+    top = [(-16 + i / 30 * length, wave(i / 30)) for i in range(31)]
+    bot = [(-16 + i / 30 * length, wave(i / 30) + 27 - i / 30 * 5) for i in range(31)]
+    tail = [(top[-1][0] - 12, (top[-1][1] + bot[-1][1]) / 2)]
+    flag = P(top + tail + bot[::-1])
+    t = np.clip((LX + 17) / length, 0, 1)
+    fold = 0.55 + 0.38 * np.cos(t * 6.4 + 1.2)
+    p.fill(flag, ramp(fold, ["#4a0c24", "#8a1830", "#c22c3c", "#f06450"]))
+    inner = shrink(flag, 4)
+    p.fill(flag & ~inner, ramp(fold, GOLD))
+    ex, ey = 6, wave(22 / length) + 13
+    emblem = P([(ex - 8, ey + 5), (ex - 9, ey - 5), (ex - 4.5, ey - 0.5), (ex, ey - 7), (ex + 4.5, ey - 0.5), (ex + 9, ey - 5), (ex + 8, ey + 5)])
+    p.fill(emblem & inner, ramp(fold + 0.15, GOLD))
+    p.fill(R(ex - 8, ey + 2, ex + 9, ey + 3.2) & emblem, "#8a1830")
+    p.outline(flag, "#2a0a1c")
+    p.fill(R(-18.5, top_y - 5, -16, 2), "#2a1a1c")
+    p.fill(R(-18.5, top_y - 5, -17.5, 2), "#ffb860")
+    knob = E(-17.2, top_y - 7, 2.6, 2.6)
+    p.fill(knob, "#ffd95a")
+    p.outline(knob, "#2a0a1c")
+
+    cloak = P([(-11, -52), (11, -52), (17, -40), (26, -22), (36, -8), (28, 1), (10, 3), (-8, 2), (-14, -2), (-13, -28)])
+    tone = 0.62 - (LX + 14) / 70 + 0.10 * np.sin(LX * 0.55 + LY * 0.12)
+    p.fill(cloak, ramp(tone, ["#2a0616", "#560e24", "#8a1830", "#c22c3c"]))
+    for fx0, fx1 in ((-6, -9), (1, 4), (8, 17), (13, 27)):
+        crease = S([(fx0, -46), ((fx0 + fx1) / 2 - 1, -24), (fx1, 0)], 1.6) & cloak
+        p.shade(crease, 0.5, "#1c040c")
+        p.fill(shift(crease, -2, 0) & cloak & ~crease, "#e0484c", 0.3)
+    hem = cloak & ~shift(cloak, 0, -4)
+    p.fill(hem, ramp((LX + 14) / 50, GOLD[::-1]))
+    p.fill(hem & shift(~cloak, 0, -1), "#8a5a10")
+    p.fill(cloak & ~shift(cloak, 2, 0), "#ffb070")
+    p.outline(cloak, "#16040c")
+    arm = S([(-10, -46), (-15, -41), (-17, -37)], 5)
+    p.fill(arm, "#6a1028")
+    p.fill(arm & ~shift(arm, 1, 1), "#f08a60")
+    p.outline(arm, "#16040c")
+    hand = E(-17.2, -36, 2.8, 2.8)
+    p.fill(hand, "#e8a878")
+    p.outline(hand, "#16040c")
+    collar = S([(-11, -51), (0, -49), (12, -51)], 7)
+    p.fill(collar, ramp((LX + 12) / 26, ["#fff6e0", "#e8d0c0", "#a8889c"]))
+    for dx, dy in ((-10, -52), (-5, -49.5), (0, -50.5), (5, -49.5), (10, -52)):
+        p.fill(R(dx, dy, dx + 1.2, dy + 2.4), "#2a1a2c")
+    p.outline(collar, "#16040c")
+    hair = E(0, -59, 6.8, 7.6)
+    p.fill(hair, ramp((LX + 7) / 16 + (LY + 66) / 60, ["#d8a060", "#a06a38", "#5a3620", "#2a1812"]))
+    p.fill(hair & ~shift(hair, 2, 0), "#ffc080")
+    p.outline(hair, "#16040c")
+    gold = R(-7, -68.5, 7, -64)
+    for cx in (-6, -2, 2, 6):
+        gold = gold | P([(cx - 2.2, -68), (cx, -75), (cx + 2.2, -68)])
+    p.fill(gold, ramp((LX + 7) / 15, GOLD[::-1]))
+    p.fill(gold & ~shift(gold, 1, 0), "#fff0b0")
+    for dx, c in ((-4.4, "#e0304a"), (-0.6, "#40a8e8"), (3.2, "#e0304a")):
+        p.fill(R(dx, -67.4, dx + 1.6, -65.2), c)
+    p.outline(gold, "#16040c")
+
+
+def crown_emblem(size=20):
+    im = Image.new("RGBA", (size + 8, size + 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    w = size + 2
+    pts = [(4, size - 4), (2, 6), (w * 0.27 + 1, size * 0.5), (w * 0.5 + 2, 2), (w * 0.73 + 3, size * 0.5), (w + 2, 6), (w, size - 4)]
+    d.polygon(pts, fill=rgba("#ffd95a"), outline=rgba("#2a1238"))
+    d.polygon([(w * 0.5 + 2, 4), (w * 0.73 + 3, size * 0.5 + 1), (w + 1, 8), (w - 1, size - 5), (w * 0.5 + 2, size - 5)], fill=rgba("#d89a20"))
+    d.rectangle((4, size - 5, w, size - 1), fill=rgba("#fff0b0"), outline=rgba("#2a1238"))
+    for x, c in ((w * 0.27 + 1, "#e0304a"), (w * 0.5 + 2, "#40a8e8"), (w * 0.73 + 3, "#e0304a")):
+        d.rectangle((x - 1, size - 4, x + 1, size - 2), fill=rgba(c))
+    for x, y in ((2, 5), (w * 0.5 + 2, 2), (w + 2, 5)):
+        d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=rgba("#fff0b0"), outline=rgba("#2a1238"))
+    return im
+
+
 def crown_country():
-    return gridiron()
+    p = Paint()
+    sky(p)
+    mountains(p)
+    hedges = fields(p)
+    castle(p)
+    river = water(p)
+    path = road(p)
+    windmill(p, 216, 232)
+    rng = np.random.default_rng(23)
+    spots = []
+    while len(spots) < 95:
+        x, y = rng.uniform(0, W), HORIZON + 8 + rng.uniform(0, 1) ** 0.9 * 120
+        xi, yi = int(x), int(min(H - 1, y))
+        if not hedges[yi, xi] or river[yi, xi] or path[yi, xi]:
+            continue
+        if (120 < x < 216 and y < 212) or (140 < x < 200 and 228 < y < 262) or (196 < x < 240 and 206 < y < 240):
+            continue
+        spots.append((y, x, rng.uniform(0.7, 1.15)))
+    for y, x, kk in sorted(spots):
+        tree(p, x, y, min(5.0, 0.9 + (y - HORIZON) / 26 * kk))
+    for x, y, r in ((214, 206, 3), (220, 210, 3.5), (226, 205, 3), (232, 212, 4), (208, 212, 3), (200, 258, 5), (146, 270, 5), (134, 236, 4), (126, 240, 3.5)):
+        tree(p, x, y, r)
+    # a farm by the road, stooks in the wheat, a sail on the river
+    house(p, 126, 290, 17, 9, 7)
+    house(p, 146, 287, 10, 6, 5)
+    for hx_, hy_ in ((160, 300), (168, 306), (154, 309), (176, 298)):
+        stook = ellipse(hx_, hy_, 3, 3.5) & (YS < hy_ + 1)
+        p.fill(stook, "#f0c850")
+        p.fill(stook & (XS > hx_), "#b8842c")
+        p.shade(ellipse(hx_ + 5, hy_ + 1, 5, 1.5), 0.3, "#2a2040")
+    hull = poly([(205, 286), (219, 286), (216, 290), (207, 290)])
+    p.fill(hull, "#3d2b52")
+    sail = poly([(212, 268), (212, 285), (221, 285)])
+    p.fill(sail, "#fff0c8")
+    p.fill(poly([(211, 271), (211, 285), (205, 285)]), "#f0b890")
+    p.fill(rect(206, 291, 220, 292), "#ffe8b8", 0.6)
+    # low sun raking across everything
+    p.light("#ffb060", np.clip(1 - np.hypot(XS - 27, YS - 150) / 190, 0, 1) ** 2 * 0.16)
+    foreground(p)
+    king(p, 60, 257)
+    for bx, by in ((112, 112), (122, 106), (134, 114), (128, 122), (212, 98)):
+        p.fill(stroke([(bx - 3, by - 1), (bx, by + 1), (bx + 3, by - 2)], 1), "#2a1a3a")
+    vign = np.hypot((XS - W / 2) / (W / 2), (YS - H / 2) / (H / 2))
+    p.shade(np.ones((H, W), bool), np.clip((vign - 0.9) * 1.2, 0, 0.5), "#160c2c")
+    p.shade(YS < 84, np.clip(1 - YS / 84, 0, 1) * 0.35, "#160c2c")
+    out = p.finish(112, 20).convert("RGBA")
+
+    d = ImageDraw.Draw(out)
+    put(out, crown_emblem(20), 120, 13)
+    gold = ["#fff8d0", "#ffe070", "#f0b030", "#b06a14", "#e8a828", "#ffe890"]
+    put(out, lettering("CROWN", "palab.ttf", 58, gold, "#2a1238", 2, depth=3, depth_color="#6a1028", ddx=0, ddy=1, spacing=3, max_w=214, edge="#ffffff", under="#8a4a10", bands=12), 120, 44)
+    for x0, x1 in ((22, 58), (182, 218)):
+        d.line([(x0, 73), (x1, 73)], fill=rgba("#2a1238"), width=3)
+        d.line([(x0, 73), (x1, 73)], fill=rgba("#ffd95a"), width=1)
+        xe = x0 if x0 < 120 else x1
+        d.polygon([(xe - 3, 73), (xe, 70), (xe + 3, 73), (xe, 76)], fill=rgba("#ffd95a"), outline=rgba("#2a1238"))
+    put(out, lettering("& COUNTRY", "palab.ttf", 19, ["#ffffff", "#fff0c8", "#ffd890"], "#2a1238", 2, depth=1, depth_color="#2a1238", ddx=0, spacing=2, max_w=124, edge="#ffffff"), 120, 73)
+    seal(out)
+    frame(out)
+    return out.convert("RGB")

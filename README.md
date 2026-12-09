@@ -54,7 +54,7 @@ Keys: arrows to move between shelves and cards, Enter or Z to play, Esc or X to 
 
 - `config.lua`: `colors`, `sounds`.
 - `games.lua`: `genres` is the shelf order; empty genres are hidden. Each game has one line with its `genre`; `original = true` puts it on the Holeshot Originals shelf as well. `port` is the launch script's exact file name in the ports folder. `rom` is for emulated games such as the PS1 Risk entry, which is commented out until you have the disc image.
-- `covers/`: every game needs `covers/<id>.png`, a 3:4 PNG (240×320 works well) named after its `id`; the launcher stops with a message if one is missing. All current covers are drawn by `pixel-art/covers/build.py`. That script and `pixel-art/fonts/build.py` use Windows display fonts, so run them on Windows. `python build.py <id> <id>` draws only the covers named, which helps on a machine without the Office display fonts the older covers use.
+- `covers/`: every game needs `covers/<id>.png`, a 3:4 PNG (240×320 works well) named after its `id`; the launcher stops with a message if one is missing. All current covers are drawn by `pixel-art/covers/build.py`; the Gridiron Dynasty and Crown & Country covers are painted at full size (240×320) by `pixel-art/covers/boxart.py`, which it imports. That script and `pixel-art/fonts/build.py` use Windows display fonts, so run them on Windows. `python build.py <id> <id>` draws only the covers named, which helps on a machine without the Office display fonts the older covers use.
 - `photos/`: any landscape photos. They're darkened behind the menu so text stays readable.
 
 ## Put it on the device
