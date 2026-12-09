@@ -19,7 +19,7 @@ D.RES, D.FARM, D.IND, D.COM = 1, 2, 3, 4
 D.ZONE_NAME = { "Housing plot", "Farm plot", "Works plot", "Market plot" }
 
 D.START_GOLD, D.START_FOOD = 350, 60
-D.COST = { road = 3, zone = { 2, 1, 4, 4 }, trees = 3, demolish = 2, unroad = 1 }
+D.COST = { road = 3, zone = { 2, 1, 4, 4 }, trees = 3, demolish = 2, unroad = 1, bridge = 20 }   -- bridge: a road tile over water
 D.CONFIRM_COST = 40    -- a painted job dearer than this waits for a second A press
 D.MAX_DRAG = 24        -- longest side of a painted rectangle or road, in tiles
 
@@ -124,6 +124,7 @@ D.TAX_DRAG = 0.3
 -- Which of the three looks buildings take in each age: thatch and timber, then masonry and brick, then brick,
 -- steel and concrete. A building keeps the look of the age it was raised or last grew in until the town renews it.
 D.LOOK = { 1, 1, 2, 2, 3, 3 }
+D.MUSIC = { "calm", "agora", "abbey", "court", "foundry", "avenue" }   -- the theme of each age (tracks in lib/sfx.lua)
 D.SERVICES = 0.3           -- gold per resident, per turn: watchmen, clerks and the upkeep of streets
 D.GOV_WAGE, D.GOV_WAGE_HEAD = 2, 0.1   -- a governor's pay per turn, and more for each resident governed
 D.ROAD_UPKEEP = 0.1        -- gold per road tile, per turn
@@ -137,7 +138,7 @@ D.CURSOR_SPEED = 110       -- right-stick cursor, screen units per second
 
 D.TOOLS = {
   { id = "road", name = "Road", price = D.COST.road, per = true, icon = "o_road10",
-    text = "Links plots to the town hall. Hold A and move to paint, then let go." },
+    text = "Links plots to the hall. Hold A and move to paint. A bridge over water is " .. D.COST.bridge .. " gold." },
   { id = "res", name = "Housing", price = D.COST.zone[D.RES], per = true, icon = "o_hut",
     text = "Settlers build homes on plots within 2 tiles of a road." },
   { id = "farm", name = "Farmland", price = D.COST.zone[D.FARM], per = true, icon = "o_crop3",

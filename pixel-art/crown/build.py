@@ -164,6 +164,38 @@ def road(tw, bits, seed):
     return img
 
 
+def bridge(tw, bits, seed):
+    """A plank deck over water, joined like a road. bits: 1 = joins y-1, 2 = joins x+1, 4 = joins y+1, 8 = joins x-1."""
+    img = water(tw, seed % 2 + 1)
+    a, b, xs, ys = local(tw)
+    m = diamond(tw)
+    w = 0.25
+    ca, cb = np.abs(a - 0.5) < w, np.abs(b - 0.5) < w
+    r = ca & cb
+    if bits == 0:
+        r = (np.abs(a - 0.5) < 0.32) & (np.abs(b - 0.5) < 0.32)
+    if bits & 1:
+        r |= ca & (b < 0.5)
+    if bits & 2:
+        r |= cb & (a > 0.5)
+    if bits & 4:
+        r |= ca & (b > 0.5)
+    if bits & 8:
+        r |= cb & (a < 0.5)
+    r &= m
+    # Its shadow on the water, a pixel below the deck.
+    img[np.roll(r, 1, 0) & m & ~r] = C(WATER[0])
+    planks = np.floor((a + b) * (8 if tw == TW else 4)).astype(int) % 2 == 0
+    img[r] = C(WOOD[3])
+    img[r & planks] = C(WOOD[2])
+    img[r & (hash2(xs, ys, seed + 9) > 0.92)] = C(WOOD[4])
+    border = np.zeros_like(r)
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        border |= np.roll(np.roll(m, dy, 0), dx, 1) & ~np.roll(np.roll(r, dy, 0), dx, 1)
+    img[r & border] = C(WOOD[0])
+    return img
+
+
 def corner(tw, which, seed):
     """Dirt for one corner of a road tile, laid over it where the three tiles around that corner are roads too,
     so wide roads and squares have no grass left in the middle. which: 0 top, 1 right, 2 bottom, 3 left."""
@@ -1146,6 +1178,7 @@ def build():
         s[f"{prefix}plot_com"] = plot(tw, "#41a6f6", 64)
         for bits in range(16):
             s[f"{prefix}road{bits}"] = road(tw, bits, 70)
+            s[f"{prefix}bridge{bits}"] = bridge(tw, bits, 80)
         for which in range(4):
             s[f"{prefix}fill{which}"] = corner(tw, which, 70)
         s[f"{prefix}tile"] = flat(tw, False)
@@ -1243,6 +1276,7 @@ def scene(sprites, prefix, tw, n=12):
     patches[4, 4], patches[3, 5], patches[3, 4], patches[4, 5] = "fill3", "fill1", "fill2", "fill0"
     for p in ((0, 0), (1, 0), (0, 1), (1, 1), (0, 2)):
         ground[p] = "water1"
+    ground[2, 0], ground[2, 1] = "bridge4", "bridge5"
     for p in ((0, 3), (1, 2), (1, 3)):
         ground[p] = "sand1"
     for i, p in enumerate(((3, 6), (4, 6), (5, 6), (6, 6), (3, 7), (4, 7), (5, 7), (6, 7))):

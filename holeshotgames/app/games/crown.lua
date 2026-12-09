@@ -167,6 +167,12 @@ function G:refreshTowns()
     view.look = look
     view.dirty()
   end
+  -- Each age has its theme. The app plays self.music, so it is kept current for when music is switched back on.
+  local track = D.MUSIC[self.realm.tech.era] or "calm"
+  if self.music ~= track then
+    self.music = track
+    sfx.retune(track)
+  end
   local terr = self.realm.atlas.terr
   for _, t in ipairs(self.towns) do
     t.name = terr[t.land].name

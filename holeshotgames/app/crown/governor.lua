@@ -81,7 +81,7 @@ local function extend(w, budget)
           local j = World.idx(tx, ty)
           if w.road[j] == 1 or w.zone[j] ~= 0 or w.at[j] then break end
           local price = w:roadCost(j)
-          if not price then break end
+          if not price or w.terrain[j] == D.WATER then break end   -- governors do not build bridges
           run[#run + 1] = j
           cost = cost + price
           for side = -2, 2 do

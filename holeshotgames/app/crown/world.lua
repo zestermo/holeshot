@@ -299,6 +299,7 @@ end
 function W:roadCost(i)
   if self.road[i] == 1 then return 0 end
   local t = self.terrain[i]
+  if t == D.WATER then return D.COST.bridge end   -- a bridge
   if not buildable(t) then return nil, D.TERRAIN_NAME[t] .. " is in the way" end
   if self.at[i] then return nil, "A building is in the way" end
   return D.COST.road + (t == D.FOREST and D.COST.trees or 0)
@@ -396,7 +397,7 @@ function W:describe(i)
     if b.kind == "house" then return D.HOUSE[b.level].name end
     return D.BUILD[b.kind].name
   end
-  if self.road[i] == 1 then return "Road" end
+  if self.road[i] == 1 then return self.terrain[i] == D.WATER and "Bridge" or "Road" end
   if self.zone[i] ~= 0 then return D.ZONE_NAME[self.zone[i]] end
   return D.TERRAIN_NAME[self.terrain[i]]
 end

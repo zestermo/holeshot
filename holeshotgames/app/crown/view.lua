@@ -22,8 +22,8 @@ local GROUND = {
   [D.WATER] = { "water1", "water2" },
 }
 local PLOT = { [D.RES] = "plot_res", [D.FARM] = "plot_farm", [D.IND] = "plot_ind", [D.COM] = "plot_com" }
-local ROAD, CROP, FILL = {}, {}, {}
-for m = 0, 15 do ROAD[m] = "road" .. m end
+local ROAD, CROP, FILL, BRIDGE = {}, {}, {}, {}
+for m = 0, 15 do ROAD[m], BRIDGE[m] = "road" .. m, "bridge" .. m end
 for k = 0, 3 do FILL[k] = "fill" .. k end
 for stage = 0, 3 do CROP[stage] = "crop" .. stage end
 
@@ -124,7 +124,7 @@ local function rebuild(w, c)
       local b = at[i]
       local name
       if road[i] == 1 then
-        name = ROAD[w:roadMask(x, y)]
+        name = (terrain[i] == D.WATER and BRIDGE or ROAD)[w:roadMask(x, y)]
       elseif b and b.kind == "farm" then
         name = CROP[b.level >= 1 and stage or 0]
       elseif not b and PLOT[zone[i]] then
@@ -135,7 +135,7 @@ local function rebuild(w, c)
       end
       local px, py = (x - y) * hw - hw, (x + y) * hh
       batch:add(q[name], px, py)
-      if road[i] == 1 then
+      if road[i] == 1 and terrain[i] ~= D.WATER then
         -- Where a corner is ringed by road, pave it, so wide roads and squares have no grass in the middle.
         local n, e = y > 0 and road[i - N] == 1, x < N - 1 and road[i + 1] == 1
         local s2, w2 = y < N - 1 and road[i + N] == 1, x > 0 and road[i - 1] == 1
@@ -197,7 +197,7 @@ function V.drawGlints(w)
   for y = y0, y1 do
     for x = x0, x1 do
       local i = y * N + x + 1
-      if terrain[i] == D.WATER then
+      if terrain[i] == D.WATER and w.road[i] == 0 then
         local v = var[i]
         local phase = (t * 0.5 + v / 256) % 1
         if v % 3 == 0 and phase < 0.3 then
