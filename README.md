@@ -4,6 +4,30 @@ A game launcher and a set of original games for the RG35XX Pro running Knulli. T
 
 The original games live in `holeshotgames/`: eight finished ones, Gridiron Dynasty (a football career game) and Crown & Country (an isometric city builder with a world map, playable and still being built). See `holeshotgames/README.md`.
 
+## Play on a PC
+
+The ten original games and the launcher run on Windows, Linux and macOS.
+
+**Windows**
+
+1. On GitHub choose Code, then Download ZIP, and unzip it anywhere (or clone the repository).
+2. Double-click `Holeshot.bat`. It opens the launcher full screen; pick a game and it starts, and leaving the game brings the launcher back.
+3. To start one game without the launcher, open the `pc` folder and double-click its file, for example `pc\Gridiron Dynasty.bat`.
+
+The games run on LÖVE 11.5, a free game engine. If it is not on the PC, the first run offers to download it into `pc\love` (about 10 MB, from the LÖVE project's GitHub releases; nothing else is installed) or to open love2d.org so you can install it yourself. Windows may ask before running a file that came from the internet; choose More info, then Run anyway.
+
+To play in a window instead of full screen, run from a terminal with the word `window`:
+
+```powershell
+.\Holeshot.bat window
+```
+
+**Linux and macOS**
+
+Install LÖVE 11.5 from love2d.org, then run `bash pc/play.sh` for the launcher or `bash pc/play.sh gridiron` for one game (the ids are listed in `holeshotgames/README.md`). Add `window` to play in a window.
+
+**Keys:** arrows to move, Z = A, X = B, S = X, A = Y, Q = L, W = R, Enter = Start, Backspace = Select. A game controller also works. In the launcher, Enter or Z plays, F marks a favourite and Esc leaves. Saved games are kept in the LÖVE folder under your user profile, not beside the game.
+
 ## On a new machine
 
 1. Clone this repository.
@@ -15,6 +39,8 @@ The original games live in `holeshotgames/`: eight finished ones, Gridiron Dynas
 ## Layout
 
 ```
+Holeshot.bat         -> opens the launcher on a Windows PC
+pc/                  -> one .bat per game for Windows, play.bat (shared) and play.sh (Linux, macOS)
 Holeshot.sh          -> copy to the device's ports folder
 *.sh (ten games)     -> copy to the ports folder too
 holeshotgames/       -> the original games, copy to the ports folder
@@ -48,7 +74,7 @@ On the device it ends up as:
 & "C:\Program Files\LOVE\love.exe" holeshot\hq
 ```
 
-Keys: arrows to move between shelves and cards, Enter or Z to play, Esc or X to leave, F to toggle a favourite. On the console: D-pad or left stick, A to play, X for favourite, B to leave. On PC, choosing a game shows a "would launch" message instead of starting it.
+Keys: arrows to move between shelves and cards, Enter or Z to play, Esc or X to leave, F to toggle a favourite. On the console: D-pad or left stick, A to play, X for favourite, B to leave. Started this way, choosing a game shows a "would launch" message instead of starting it; `Holeshot.bat` and `pc/play.sh` start the launcher so that it does launch the games (see "Play on a PC"). They pass it a file to write the chosen game to, the same way `Holeshot.sh` does on the console, plus the word `pc`, which hides the games that exist only on the console. On any screen that is not 640×480 the launcher is drawn at 640×480 and enlarged by a whole number.
 
 ## Personalise
 

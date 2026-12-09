@@ -21,6 +21,7 @@ local sel = { row = 1 }
 local anim = { row = 1, pop = 0, lean = 0, change = 1, intro = 0, glow = { 1, 0.7, 0 } }
 local held = { dir = nil, t = 0 }
 local launchPath, photo, battery, logo
+local onPC, screen -- onPC: started by pc/play; screen: the canvas used when the window is not 640x480
 local batteryTimer = 0
 local toast = { text = nil, t = 0 }
 local launching, confirmExit, splash
@@ -132,7 +133,8 @@ local function buildShelves()
   local function add(title, pick)
     local games = {}
     for _, g in ipairs(library.games) do
-      if pick(g) then games[#games + 1] = g end
+      -- A PC has only the original games; the rest are ports that live on the console.
+      if pick(g) and (g.original or not onPC) then games[#games + 1] = g end
     end
     if #games == 0 then return end
     local was = old[title]
@@ -236,7 +238,8 @@ local keyMap = { ["return"] = "accept", z = "accept", escape = "back", backspace
 
 function love.load(args)
   launchPath = args[1]
-  if launchPath then love.window.setFullscreen(true) end
+  onPC = args[3] == "pc"
+  if launchPath and args[4] ~= "window" then love.window.setFullscreen(true) end
   love.mouse.setVisible(false)
   for k, v in pairs(config.colors) do colors[k] = hex(v) end
   for name, spacing in pairs(fontMeta.spacing) do
@@ -601,7 +604,7 @@ local function drawSplash()
   love.graphics.draw(logo, W / 2, 220, 0, s, s, logo:getWidth() / 2, logo:getHeight() / 2)
 end
 
-function love.draw()
+local function drawAll()
   if splash then return drawSplash() end
   local t = love.timer.getTime()
   drawBackground(t)
@@ -611,4 +614,22 @@ function love.draw()
   drawFooter()
   if launching then drawLaunch() end
   if confirmExit then drawConfirm() end
+end
+
+function love.draw()
+  local sw, sh = love.graphics.getDimensions()
+  if sw == W and sh == H then return drawAll() end
+  -- Any other screen (a PC monitor): draw at 640x480 and enlarge by a whole number, centred.
+  screen = screen or love.graphics.newCanvas(W, H)
+  screen:setFilter("nearest", "nearest")
+  love.graphics.setCanvas(screen)
+  love.graphics.clear(0, 0, 0, 1)
+  drawAll()
+  love.graphics.setCanvas()
+  love.graphics.clear(0, 0, 0, 1)
+  local s = math.max(1, math.floor(math.min(sw / W, sh / H)))
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.setBlendMode("replace")
+  love.graphics.draw(screen, math.floor((sw - W * s) / 2), math.floor((sh - H * s) / 2), 0, s, s)
+  love.graphics.setBlendMode("alpha")
 end

@@ -21,7 +21,7 @@ Ten games that share one LÖVE 11.5 app and one retro look: a 320×240 pixel can
 & "C:\Program Files\LOVE\love.exe" holeshotgames\app merge
 ```
 
-Swap `merge` for any id above; use `lovec.exe` instead of `love.exe` to see errors in a console. Keys: arrows, Z = A, X = B, S = X, A = Y, Q = L, W = R, Enter or Esc = Start, Backspace = Select. Gridiron Dynasty and Crown & Country also use E/R = L2/R2, T/F/G/H = left stick and I/J/K/L = right stick.
+Swap `merge` for any id above; use `lovec.exe` instead of `love.exe` to see errors in a console. The `pc` folder at the top of the repository has a double-click file for each game (`pc\Orchard Drop.bat` and so on) and `pc/play.sh <id>` for Linux and macOS; those start full screen. Keys: arrows, Z = A, X = B, S = X, A = Y, Q = L, W = R, Enter or Esc = Start, Backspace = Select. Gridiron Dynasty and Crown & Country also use E/R = L2/R2, T/F/G/H = left stick and I/J/K/L = right stick.
 
 ## On the device
 

@@ -3,3 +3,4 @@
 *.lua text eol=lf
 *.png binary
 *.jpg binary
+*.bat -text
