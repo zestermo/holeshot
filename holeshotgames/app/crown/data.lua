@@ -1,0 +1,223 @@
+-- Every number the slice is tuned by lives here.
+local D = {}
+
+D.VERSION = 2
+D.N = 64               -- the city map is N x N tiles
+D.FAR = 9999           -- "not reached" in the distance maps
+
+D.TURN_TICKS = 60      -- economic ticks in one turn
+D.FF_PER_FRAME = 3     -- ticks run per frame while a turn is being finished
+D.CROP_TICKS = 20      -- fields move on a growth stage this often
+D.START_YEAR, D.YEARS_PER_TURN = -3000, 20
+D.SPEEDS = { 0, 1, 2, 4 }
+
+D.GRASS, D.FOREST, D.SAND, D.ROCK, D.WATER = 1, 2, 3, 4, 5
+D.TERRAIN_NAME = { "Grassland", "Woodland", "Sand", "Rock", "Water" }
+D.WATER_SHARE, D.SAND_SHARE, D.ROCK_SHARE, D.FOREST_SHARE = 0.15, 0.05, 0.07, 0.28
+
+D.RES, D.FARM, D.IND, D.COM = 1, 2, 3, 4
+D.ZONE_NAME = { "Housing plot", "Farm plot", "Works plot", "Market plot" }
+
+D.START_GOLD, D.START_FOOD = 350, 60
+D.COST = { road = 3, zone = { 2, 1, 4, 4 }, trees = 3, demolish = 2, unroad = 1 }
+D.CONFIRM_COST = 40    -- a painted job dearer than this waits for a second A press
+D.MAX_DRAG = 24        -- longest side of a painted rectangle or road, in tiles
+
+D.RES_REACH, D.FARM_REACH, D.BUILD_REACH, D.REACH_MAX = 2, 3, 2, 3
+D.IND_REACH, D.COM_REACH = 2, 2
+D.NEAR = 2             -- how far a works plot looks for woods or rock
+
+D.BUILD = {
+  hall = { name = "Town hall", w = 2, h = 2, jobs = 6, storage = 150, upkeep = 0, ticks = 0 },
+  well = { name = "Well", w = 1, h = 1, cost = 30, jobs = 1, upkeep = 1, ticks = 8, radius = 6 },
+  granary = { name = "Granary", w = 2, h = 2, cost = 60, jobs = 2, storage = 250, upkeep = 2, ticks = 14 },
+  store = { name = "Storehouse", w = 2, h = 2, cost = 80, jobs = 2, holds = 120, upkeep = 2, ticks = 14 },
+  -- Services. uses: a good and how much of it one building takes in a turn; short of it, the building does half.
+  school = { name = "School", w = 2, h = 2, cost = 120, jobs = 3, upkeep = 3, ticks = 20, uses = { "wares", 3 }, study = 4 },
+  healer = { name = "Healer", w = 1, h = 1, cost = 70, jobs = 2, upkeep = 2, ticks = 10, serves = 60, growth = 0.01 },
+  barracks = { name = "Barracks", w = 2, h = 2, cost = 150, jobs = 3, upkeep = 4, ticks = 24, uses = { "ore", 3 }, muster = 6 },
+  exchange = { name = "Trade hall", w = 2, h = 2, cost = 110, jobs = 3, upkeep = 2, ticks = 18, lift = 0.5, trade = 20 },
+  monument = { name = "Monument", w = 1, h = 1, cost = 250, jobs = 0, upkeep = 3, ticks = 40, uses = { "stone", 2 }, mood = 0.05 },
+  port = { name = "Port", w = 2, h = 2, cost = 180, jobs = 4, upkeep = 4, ticks = 24, uses = { "timber", 2 }, fish = 0.3, water = true },
+  -- private: raised by the townsfolk on a plot, which stays painted under it.
+  house = { name = "Home", w = 1, h = 1, ticks = 6, private = true },
+  farm = { name = "Farm", w = 1, h = 1, jobs = 2, ticks = 4, private = true },
+  -- rate: goods per tick when fully staffed.
+  camp = { name = "Lumber camp", w = 1, h = 1, jobs = 2, ticks = 6, private = true, makes = "timber", rate = 0.15 },
+  quarry = { name = "Quarry", w = 1, h = 1, jobs = 2, ticks = 8, private = true, makes = "stone", rate = 0.12 },
+  mine = { name = "Mine", w = 1, h = 1, jobs = 2, ticks = 10, private = true, makes = "ore", rate = 0.2 },
+  works = { name = "Workshop", w = 1, h = 1, jobs = 2, ticks = 8, private = true, makes = "wares", rate = 0.2 },
+  shop = { name = "Shop", w = 1, h = 1, jobs = 2, ticks = 6, private = true, sells = 0.2 },
+}
+-- What a town keeps in its stores besides food. price: gold for each one that does not fit.
+D.GOODS = { "timber", "stone", "ore", "wares" }
+D.GOOD = {
+  timber = { name = "Timber", icon = "i_timber", price = 0.1 },
+  stone = { name = "Stone", icon = "i_stone", price = 0.12 },
+  ore = { name = "Ore", icon = "i_ore", price = 0.15 },
+  wares = { name = "Wares", icon = "i_wares", price = 0.4 },
+}
+D.SERVICES_LIST = { "school", "healer", "barracks", "exchange", "monument", "port" }
+D.STOCK_BASE = 60          -- of each good a town hall holds
+D.WARES_NEED = 0.002       -- wares one resident buys per tick, where a shop has them
+D.WARES_PRICE = 0.5        -- gold the treasury takes on each of them
+D.WARES_MOOD = 0.1         -- added to the town's mood when the shops meet every want
+D.SHOP_PEOPLE = 30         -- residents one shop serves
+D.HOUSE_NEEDS = { timber = 4, stone = 4 }   -- taken from the stores when a cottage grows into a house
+D.HOUSE = {
+  { name = "Hut", cap = 4, sprite = "hut" },
+  { name = "Cottage", cap = 8, sprite = "cottage" },
+  { name = "House", cap = 12, sprite = "house" },
+}
+-- What the player places by hand, as opposed to the homes and fields that settlers raise on plots.
+-- The farmland paint tool shares the id "farm" with the field building, so test this table, never D.BUILD.
+D.PLACE = {}
+for kind, def in pairs(D.BUILD) do
+  if def.cost then D.PLACE[kind] = def end
+end
+D.UPGRADE_TICKS = 8
+D.UPGRADE_HAPPY = { 0.55, 0.7 }   -- town happiness a hut, then a cottage, needs before it grows
+
+D.WORKFORCE = 0.45         -- share of residents who work
+D.FARM_RATE = 0.2          -- food per tick from one fully staffed field on plain soil
+D.STAFF_MARGIN = 1.05      -- the fields are staffed to grow this much of what is eaten before anyone works elsewhere
+D.FOOD_NEED = 0.02         -- food one resident eats per tick
+D.FOOD_MARGIN = 1.2        -- farms keep spreading until they could grow this much of what is eaten
+D.EXPORT_PRICE = 0.1       -- gold for each food that does not fit in storage
+D.TAX_START, D.TAX_MAX = 10, 20
+D.TAX_PER_WORKER = 0.0025  -- gold per worker, per tick, per tax point
+D.SERVICES = 0.3           -- gold per resident, per turn: watchmen, clerks and the upkeep of streets
+D.GOV_WAGE, D.GOV_WAGE_HEAD = 2, 0.1   -- a governor's pay per turn, and more for each resident governed
+D.ROAD_UPKEEP = 0.1        -- gold per road tile, per turn
+D.DEV_EVERY = 5            -- ticks between rounds of private building
+D.SPARE_HOMES = 3          -- empty beds a happy town keeps building ahead of demand
+D.GROW_MIN, D.GROW_MAX = -0.03, 0.05   -- natural growth per turn at the worst and best happiness
+D.MOVE_IN_BASE, D.MOVE_IN_MAX = 0.06, 0.5
+
+D.PAN_SPEED = 150          -- camera, screen units per second
+D.CURSOR_SPEED = 110       -- right-stick cursor, screen units per second
+
+D.TOOLS = {
+  { id = "road", name = "Road", price = D.COST.road, per = true, icon = "o_road10",
+    text = "Links plots to the town hall. Hold A and move to paint, then let go." },
+  { id = "res", name = "Housing", price = D.COST.zone[D.RES], per = true, icon = "o_hut",
+    text = "Settlers build homes on plots within 2 tiles of a road." },
+  { id = "farm", name = "Farmland", price = D.COST.zone[D.FARM], per = true, icon = "o_crop3",
+    text = "Fields give food and work. Soil is richer near water." },
+  { id = "ind", name = "Works", price = D.COST.zone[D.IND], per = true, icon = "o_camp",
+    text = "Camps by woods, quarries and mines by rock. Workshops turn timber and ore into wares." },
+  { id = "com", name = "Market", price = D.COST.zone[D.COM], per = true, icon = "o_shop",
+    text = "Shops sell wares to the town: gold for you and a better mood. One serves 30 people." },
+  { id = "well", name = "Well", price = D.BUILD.well.cost, icon = "o_well",
+    text = "Water for homes within 6 tiles, so huts can grow. Needs clear ground by a road." },
+  { id = "granary", name = "Granary", price = D.BUILD.granary.cost, icon = "o_granary", half = true,
+    text = "Stores 250 more food; the rest is sold. Needs clear ground by a road." },
+  { id = "store", name = "Storehouse", price = D.BUILD.store.cost, icon = "o_store", half = true,
+    text = "Holds 120 more timber, stone, ore and wares; what does not fit is sold cheap." },
+  { id = "healer", name = "Healer", price = D.BUILD.healer.cost, icon = "o_healer",
+    text = "Tends 60 people: the town grows 1% faster a turn and sickness comes less often." },
+  { id = "school", name = "School", price = D.BUILD.school.cost, icon = "o_school", half = true,
+    text = "Your scholars gain 4 study a turn. Takes 3 wares a turn; half the study without them." },
+  { id = "exchange", name = "Trade hall", price = D.BUILD.exchange.cost, icon = "o_exchange", half = true,
+    text = "Surplus food and goods sell for half as much again. Trade may pay 20 more a turn." },
+  { id = "barracks", name = "Barracks", price = D.BUILD.barracks.cost, icon = "o_barracks", half = true,
+    text = "Your army may be 6 soldiers larger. Takes 3 ore a turn; only 3 soldiers without it." },
+  { id = "port", name = "Port", price = D.BUILD.port.cost, icon = "o_port", half = true,
+    text = "Must touch water. Fishing boats land 18 food a turn. Takes 2 timber a turn." },
+  { id = "monument", name = "Monument", price = D.BUILD.monument.cost, icon = "o_monument", half = true,
+    text = "Lifts the town's mood by 5 points. Takes 2 stone a turn to keep. One is enough." },
+  { id = "clear", name = "Clear", icon = "i_clear",
+    text = "Removes roads, plots, buildings and trees." },
+  { id = "ledger", name = "Town ledger", icon = "i_ledger",
+    text = "Taxes, food, work and the mood of the town." },
+  { id = "governor", name = "Governor", icon = "i_gov",
+    text = "Leave this town to a governor, within a spending limit." },
+  { id = "research", name = "Research", icon = "i_lore",
+    text = "Choose what your scholars study. Each discovery changes a rule for good." },
+  { id = "finish", name = "Finish turn", icon = "i_time",
+    text = "Runs the rest of this turn at once." },
+}
+D.TOOL = {}
+for _, t in ipairs(D.TOOLS) do D.TOOL[t.id] = t end
+
+---------------------------------------------------------------- the world
+
+-- cw x ch map cells, each drawn 4 units wide; lands is the number of territories, nations includes the player.
+D.WORLD_SIZES = {
+  { id = "small", name = "Small", cw = 80, ch = 56, lands = 30, nations = 4 },
+  { id = "standard", name = "Standard", cw = 112, ch = 80, lands = 60, nations = 8 },
+  { id = "large", name = "Large", cw = 144, ch = 96, lands = 90, nations = 12 },
+}
+D.GEOS = {
+  { id = "continents", name = "Continents", land = 0.4, freq = 0.04, pull = 0.55 },
+  { id = "pangaea", name = "One great land", land = 0.46, freq = 0.035, pull = 0.7 },
+  { id = "islands", name = "Islands", land = 0.3, freq = 0.08, pull = 0 },
+  { id = "mixed", name = "Mixed", land = 0.4, freq = 0.055, pull = 0 },
+}
+-- ai scales what rival nations earn (shown to the player); peace is how many turns pass before a rival may attack you.
+D.LEVELS = {
+  { id = "easy", name = "Gentle", ai = 0.8, peace = 14 },
+  { id = "normal", name = "Fair", ai = 1, peace = 8 },
+  { id = "hard", name = "Harsh", ai = 1.25, peace = 5 },
+}
+D.MIN_ISLE = 10            -- landmasses smaller than this many cells sink
+
+-- yield: gold a turn; def: added to the defender's best die; reroll: low defender dice rolled again.
+D.LAND = {
+  plains = { name = "Plains", yield = 5, def = 0, reroll = 0, glyph = nil },
+  forest = { name = "Forest", yield = 4, def = 0, reroll = 1, glyph = "w_tree" },
+  hills = { name = "Hills", yield = 4, def = 1, reroll = 0, glyph = "w_hill" },
+  mountains = { name = "Mountains", yield = 2, def = 1, reroll = 1, glyph = "w_peak" },
+  desert = { name = "Desert", yield = 2, def = 0, reroll = 0, glyph = "w_dune" },
+  tundra = { name = "Tundra", yield = 2, def = 0, reroll = 0, glyph = "w_dune" },
+}
+
+-- kind: merchant, conqueror, scholar or diplomat. charge is the emblem on the shield, so nations differ by more than colour.
+D.NATIONS = {
+  { name = "Roseland", leader = "Queen Rosalind", kind = "diplomat", color = { 0.80, 0.22, 0.34 }, charge = 2 },
+  { name = "Stumpholm", leader = "Chief Alder", kind = "scholar", color = { 0.22, 0.52, 0.27 }, charge = 12 },
+  { name = "Bridgemark", leader = "Lord Spann", kind = "merchant", color = { 0.22, 0.38, 0.78 }, charge = 7 },
+  { name = "Nitrovia", leader = "Khan Flare", kind = "conqueror", color = { 0.92, 0.52, 0.12 }, charge = 4 },
+  { name = "Torquard", leader = "Duke Camden", kind = "merchant", color = { 0.52, 0.27, 0.66 }, charge = 1 },
+  { name = "Blitzmark", leader = "King Rusher", kind = "conqueror", color = { 0.24, 0.24, 0.28 }, charge = 3 },
+  { name = "Hoodmere", leader = "Jarl Frost", kind = "conqueror", color = { 0.36, 0.56, 0.62 }, charge = 5 },
+  { name = "Pistonia", leader = "Lady Marlow", kind = "scholar", color = { 0.10, 0.56, 0.50 }, charge = 9 },
+  { name = "Chromark", leader = "Count Sterling", kind = "merchant", color = { 0.86, 0.46, 0.66 }, charge = 6 },
+  { name = "Drafton", leader = "Queen Zephyra", kind = "diplomat", color = { 0.30, 0.62, 0.90 }, charge = 8 },
+  { name = "Endzonia", leader = "Prince Halden", kind = "diplomat", color = { 0.58, 0.56, 0.16 }, charge = 10 },
+  { name = "Talgate", leader = "Chief Ember", kind = "scholar", color = { 0.54, 0.22, 0.14 }, charge = 11 },
+}
+D.NEUTRAL_COLOR = { 0.62, 0.56, 0.44 }
+-- base: where relations settle; war: how readily the nation attacks; odds: the army ratio it wants before attacking.
+D.KIND = {
+  merchant = { name = "Merchant", base = 10, war = 5, odds = 1.8 },
+  conqueror = { name = "Conqueror", base = -15, war = 30, odds = 1.3 },
+  scholar = { name = "Scholar", base = 0, war = 0, odds = 1.8 },
+  diplomat = { name = "Diplomat", base = 20, war = -10, odds = 2 },
+}
+
+D.START_ARMY = 3
+D.RECRUIT_COST = 12        -- gold for one army strength
+D.ARMY_UPKEEP = 0.5        -- gold a rival pays per soldier, per turn
+D.ARMY_PAY = 1             -- gold the player pays per soldier, per turn
+D.MANPOWER_BASE = 4        -- army strength any nation can keep
+D.MANPOWER_POP = 0.1       -- more for each resident of the player's towns
+D.FORT_COST, D.FORT_MAX = 40, 3
+D.CLAIM_BASE, D.CLAIM_PER = 30, 15   -- gold to take a neutral land in peace: base plus this for each of its defenders
+D.SIEGE_COST, D.SIEGE_MIN = 15, 2    -- a siege costs gold and needs this many troops; it knocks one level off the walls
+D.RAID_GOLD = 12           -- gold a raid carries off for each fight it wins
+D.DEV_COST, D.DEV_MAX, D.DEV_YIELD = 30, 5, 3
+D.CAPITAL_YIELD = 6
+D.TRADE_BASE, D.TRADE_SHARE, D.TRADE_MAX, D.TRADE_SETUP = 4, 0.05, 20, 30
+D.TRADE_FOOD = 0.25        -- each trade partner lifts the price of sold food by this share
+D.TOWN_COST, D.TOWN_MAX = 150, 6   -- gold to found a town, and how many the player may rule directly
+D.CONVOY = 60              -- most food one convoy carries between towns in a turn
+D.CONVOY_GOODS = 20        -- most of one good a convoy carries to a town in a turn
+D.TRADE_PER_HEAD = 0.25    -- all trade together pays no more than this much gold per person in the player's towns
+D.GIFT = 50
+D.SACK_SHARE = 0.4         -- of the treasury, carried off when the capital is sacked
+D.TRUCE_TURNS, D.PACT_TURNS = 6, 12
+D.MAP_PAN = 170            -- world map camera, units per second
+D.MAP_POINTER = 120        -- world map pointer, units per second
+
+return D
