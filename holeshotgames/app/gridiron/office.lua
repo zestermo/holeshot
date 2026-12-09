@@ -1,0 +1,803 @@
+local retro = require("lib.retro")
+local sfx = require("lib.sfx")
+local save = require("lib.save")
+local juice = require("lib.juice")
+local app = require("lib.app")
+local fx = require("lib.fx")
+local gui = require("gridiron.gui")
+local P = require("gridiron.players")
+local T = require("gridiron.teams")
+local L = require("gridiron.league")
+local D = require("gridiron.drive")
+local K = require("gridiron.career")
+local M = require("gridiron.match")
+local F = require("gridiron.field")
+local E = require("gridiron.events")
+local skin = require("gridiron.skin")
+
+-- The coach's office: the hub between games, game day, and the screens that only show things.
+-- Roster moves, money and the offseason are added to O by gridiron.front.
+local O = {}
+local floor, min, max = math.floor, math.min, math.max
+local C
+
+local function txt(s, x, y, c, align, scale)
+  retro.text(s, x, y, { c = c or "white", align = align, s = scale })
+end
+O.txt = txt
+
+function O.career()
+  return C
+end
+
+function O.accent(tid)
+  local j = T[tid or C.team].jersey
+  return (j == "black" or j == "night" or j == "steel") and "slate" or j
+end
+
+function O.when()
+  if C.phase == "reg" then return "WEEK " .. C.week .. " OF " .. L.WEEKS end
+  if C.phase == "post" then return K.ROUNDS[C.post.round] end
+  return C.year .. " OFFSEASON"
+end
+
+function O.frame(title)
+  gui.frame(title, T[C.team].abbr .. " " .. L.record(C.teams[C.team]) .. "  " .. O.when(), O.accent())
+end
+
+local function back(a)
+  if a == "b" then
+    sfx.play("back")
+    gui.pop()
+    return true
+  end
+end
+O.back = back
+
+function O.teamLine(tid)
+  return T[tid].abbr .. " (" .. L.record(C.teams[tid]) .. ")"
+end
+
+-- "2ND PACIFIC WEST"
+local PLACE = { "1ST", "2ND", "3RD", "4TH" }
+function O.place(tid)
+  local order = L.division(C, T[tid].div)
+  for i, id in ipairs(order) do
+    if id == tid then return PLACE[i] .. " " .. T.divName(T[tid].div) end
+  end
+end
+
+local function injured(tid)
+  local n = 0
+  for _, p in ipairs(L.roster(C, tid)) do
+    if p.inj > 0 then n = n + 1 end
+  end
+  return n
+end
+
+-- ---------------------------------------------------------------- game day
+
+local function statLine(p, b)
+  if not b then return nil end
+  local who = p.pos .. " " .. P.short(p)
+  if (b.pa or 0) > 0 then
+    return { who, (b.pc or 0) .. "/" .. b.pa .. ", " .. (b.py or 0) .. " YDS, " .. (b.pt or 0) .. " TD, " .. (b.pi or 0) .. " INT" }
+  elseif (b.ra or 0) > 0 and (b.ry or 0) >= (b.cy or 0) then
+    return { who, b.ra .. " RUNS, " .. (b.ry or 0) .. " YDS, " .. (b.rt or 0) .. " TD" }
+  elseif (b.rc or 0) > 0 then
+    return { who, b.rc .. " CATCHES, " .. (b.cy or 0) .. " YDS, " .. (b.ct or 0) .. " TD" }
+  elseif (b.tk or 0) > 0 then
+    return { who, b.tk .. " TACKLES, " .. (b.sk or 0) .. " SACKS, " .. (b.it or 0) .. " INT" }
+  end
+end
+
+-- The best lines of a box score for one team: passer, runner, receiver and defender.
+local function stars(box, tid)
+  local best = {}
+  local function pick(slot, p, v)
+    if v > 0 and (not best[slot] or v > best[slot].v) then best[slot] = { p = p, v = v } end
+  end
+  for id, b in pairs(box) do
+    local p = C.players[id]
+    if p and p.team == tid then
+      pick(1, p, (b.py or 0))
+      pick(2, p, (b.ry or 0))
+      pick(3, p, (b.cy or 0))
+      pick(4, p, (b.tk or 0) + (b.sk or 0) * 3 + (b.it or 0) * 5)
+    end
+  end
+  local out = {}
+  local seen = {}
+  for slot = 1, 4 do
+    local e = best[slot]
+    if e and not seen[e.p] then
+      seen[e.p] = true
+      local b = box[e.p.id]
+      if slot == 2 then b = { ra = b.ra, ry = b.ry, rt = b.rt } elseif slot == 3 then b = { rc = b.rc, cy = b.cy, ct = b.ct } end
+      if slot == 4 then b = { tk = b.tk or 0, sk = b.sk, it = b.it } end
+      out[#out + 1] = statLine(e.p, b)
+    end
+  end
+  return out
+end
+
+function O.postgame(info)
+  local s = { list = gui.list(info.scores, 7), t = 0, burst = 0 }
+  function s:update(dt)
+    self.t = self.t + dt
+    if info.champion then
+      self.burst = self.burst - dt
+      if self.burst <= 0 then
+        self.burst = 0.18
+        local colors = { "sun", "red", "sky", "lime", "white", "pink" }
+        fx.burst(love.math.random(20, retro.W - 20), love.math.random(20, 60), colors[love.math.random(#colors)], 7, 70, 160)
+      end
+    end
+  end
+  function s:action(a)
+    if gui.move(self.list, a) then return end
+    if a == "a" or a == "b" then
+      sfx.play("select")
+      gui.pop()
+      if info.after then info.after() end
+    end
+  end
+  function s:draw()
+    gui.frame(info.title or "FINAL", info.sub, O.accent())
+    local won = info.my > info.their
+    local color = won and "lime" or (info.my == info.their and "sun" or "coral")
+    local slide = math.exp(-gui.age * 9) * math.cos(gui.age * 10)
+    skin.head(won and "VICTORY" or (info.my == info.their and "DRAW" or "DEFEAT"), 12 - slide * 120, 26, { c = color })
+    txt(T[C.team].abbr, 12, 52, "silver")
+    txt(info.my, 42, 48, "white", nil, 2)
+    txt(T[info.opp].abbr, 88, 52, "silver")
+    txt(info.their, 118, 48, "white", nil, 2)
+    if info.ot then txt("OT", 148, 52, "sun") end
+    txt("YARDS " .. (info.mine.yds or 0) .. " - " .. (info.theirs.yds or 0), 12, 68, "cream")
+    txt("TURNOVERS " .. (info.mine.to or 0) .. " - " .. (info.theirs.to or 0), 12, 78, "cream")
+    txt("FIRST DOWNS " .. (info.mine.fd or 0) .. " - " .. (info.theirs.fd or 0), 12, 88, "cream")
+    for i, line in ipairs(info.stars) do
+      txt(line[1], 12, 86 + i * 21, "sun")
+      txt(line[2], 12, 95 + i * 21, "white")
+    end
+    retro.rect(168, 28, 1, 180, "steel")
+    txt("AROUND THE LEAGUE", 244, 30, "sun", "center")
+    gui.drawList(self.list, 174, 46, 136, 12, function(e, x, y)
+      txt(e[1], x + 4, y, e[5] and "white" or "silver")
+      txt(e[2], x + 40, y, "white", "right")
+      txt(e[3], x + 74, y, e[5] and "white" or "silver")
+      txt(e[4], x + 110, y, "white", "right")
+    end)
+    if info.note then
+      retro.rect(0, 196, retro.W, 14, "black", 0.5)
+      txt(info.note, retro.W / 2, 199, "sun", "center")
+    end
+    gui.hints({ { "A", "CONTINUE" } })
+  end
+  return gui.push(s)
+end
+
+-- Books the player's game, plays out the rest of the week and moves the calendar on.
+local function finish(gm, home, index, res, mine, theirs)
+  local playoff = C.phase == "post"
+  local title = playoff and K.ROUNDS[C.post.round] or "WEEK " .. C.week .. " FINAL"
+  local opp = home and gm.a or gm.h
+  if not gm.hs then
+    K.book(C, gm, res, D.side(L, C, gm.h), D.side(L, C, gm.a), L.gameRng(C, C.week, index), playoff)
+  end
+  K.simRest(C)
+  local scores = {}
+  for _, g2 in ipairs(K.games(C)) do
+    scores[#scores + 1] = { T[g2.a].abbr, g2.as, T[g2.h].abbr, g2.hs, g2 == gm }
+  end
+  local info = {
+    title = title, opp = opp, my = home and gm.hs or gm.as, their = home and gm.as or gm.hs, ot = gm.ot,
+    mine = mine, theirs = theirs, stars = stars(res.box, C.team), scores = scores,
+  }
+  local final = playoff and C.post.round == 4
+  K.endWeek(C)
+  if final then
+    info.champion = info.my > info.their
+    info.note = info.champion and "YOU ARE THE CHAMPIONS!" or "SO CLOSE. THE TITLE SLIPS AWAY."
+  elseif playoff and info.my < info.their then
+    info.note = "THE SEASON ENDS HERE."
+  elseif C.phase == "post" and not playoff then
+    info.note = K.inPlayoffs(C, C.team) and "YOU ARE IN THE PLAYOFFS!" or "NO PLAYOFFS THIS YEAR."
+  end
+  K.save(C)
+  gui.pop()
+  O.postgame(info)
+end
+
+-- The day's conditions at the home club's ground: the same for a given week of a given career every time.
+function O.conditions(gm)
+  local t = C.teams[gm.h]
+  local g = love.math.newRandomGenerator(C.seed + C.year * 977 + C.week * 31 + gm.h)
+  local roll, night = g:random(), g:random() < 0.3 or C.phase == "post"
+  local weather = "clear"
+  if not T[gm.h].stadium:find("DOME") then
+    if roll < 0.09 and C.phase == "reg" and C.week >= 11 then weather = "snow" elseif roll < 0.22 then weather = "rain" end
+  end
+  local att = K.gate(C, gm.h)
+  return { tier = t.fac.stadium, fill = att / K.capacity(t), weather = weather, night = night, logo = gm.h }
+end
+
+local function play(gm, home, index)
+  local opp = home and gm.a or gm.h
+  local key = K.matchKey(C.slot)
+  local resume
+  if save.exists(key) then
+    local r = save.load(key)
+    if r.week == C.week and r.opp == opp then resume = r end
+  end
+  local diff = M.level(C.di, C.dyn)
+  if C.focus == 4 then diff.opp = diff.opp - 0.02 end
+  if C.assist then diff.err = diff.err * 0.75 end
+  local scene = O.conditions(gm)
+  F.setScene(scene)
+  -- A wet or frozen ball is harder to throw straight.
+  if scene.weather ~= "clear" then diff.err = diff.err * 1.15 end
+  K.save(C)
+  -- A whistle and a sweep of the club colours take the screen from the office to the field and back.
+  app.wipe(function() gui.push(M.begin({
+    C = C, me = C.team, opp = opp, home = home, playoff = C.phase == "post", qlen = K.qlen(C), diff = diff, key = key,
+    week = C.week, resume = resume, seed = C.seed + C.year * 100 + C.week,
+    done = function(r)
+      app.wipe(function()
+        gui.pop()
+        local res = { hs = home and r.me or r.opp, as = home and r.opp or r.me, box = r.box, ot = r.ot }
+        finish(gm, home, index, res, r.mine, r.theirs)
+      end)
+    end,
+  })) end)
+end
+
+local function simulate(gm, home, index)
+  local res = K.simGame(C, gm, index, C.phase == "post")
+  finish(gm, home, index, res, res.stat[home and 1 or 2], res.stat[home and 2 or 1])
+end
+
+local function keyMen(tid)
+  local lu = L.lineup(C, tid)
+  local out = {}
+  for _, e in ipairs({ { "QB", 1 }, { "RB", 1 }, { "WR", 1 }, { "DL", 1 }, { "LB", 1 }, { "CB", 1 } }) do
+    local p = lu[e[1]][e[2]]
+    if p then out[#out + 1] = p end
+  end
+  return out
+end
+
+function O.pregame()
+  local gm, home, index = K.myGame(C)
+  local opp = home and gm.a or gm.h
+  local mine, theirs = L.units(C, C.team), L.units(C, opp)
+  local menA, menB = keyMen(C.team), keyMen(opp)
+  local resume = save.exists(K.matchKey(C.slot))
+  local scene = O.conditions(gm)
+  local sky = (scene.weather == "rain" and "RAIN" or (scene.weather == "snow" and "SNOW" or "DRY")) .. (scene.night and ", UNDER LIGHTS" or "")
+  local s = {}
+  function s:action(a)
+    if back(a) then return end
+    if a == "a" then
+      sfx.play("select")
+      play(gm, home, index)
+    elseif a == "x" then
+      gui.confirm("Let the game play out without you? The result stands.", function() simulate(gm, home, index) end, "SIMULATE")
+    elseif a == "y" then
+      O.scout(opp)
+    end
+  end
+  function s:draw()
+    O.frame("GAME DAY")
+    local att = K.gate(C, gm.h)
+    txt((home and "HOME" or "AWAY") .. " AT " .. T[gm.h].stadium, retro.W / 2, 28, "sun", "center")
+    txt("CROWD " .. att .. "   " .. sky, retro.W / 2, 38, scene.weather == "clear" and "slate" or "ice", "center")
+    for side = 1, 2 do
+      local tid = side == 1 and C.team or opp
+      local u = side == 1 and mine or theirs
+      local x = side == 1 and 8 or 166
+      retro.rect(x, 50, 146, 20, O.accent(tid))
+      gui.logo(tid, x + 2, 52, true)
+      txt(T[tid].city, x + 22, 52, "white")
+      txt(T[tid].name, x + 22, 61, "white")
+      txt(L.record(C.teams[tid]), x + 141, 56, "white", "right")
+      txt("OFFENCE", x + 4, 76, "silver")
+      gui.rating(x + 60, 76, u.off, 56)
+      txt("DEFENCE", x + 4, 87, "silver")
+      gui.rating(x + 60, 87, u.def, 56)
+      txt("PASSING", x + 4, 98, "slate")
+      gui.rating(x + 60, 98, u.pass, 56)
+      txt("RUNNING", x + 4, 109, "slate")
+      gui.rating(x + 60, 109, u.run, 56)
+      for i, p in ipairs(side == 1 and menA or menB) do
+        local y = 114 + i * 10
+        txt(p.pos, x + 4, y, "sun")
+        txt(P.short(p), x + 24, y, "cream")
+        txt(P.overall(p), x + 141, y, gui.ratingColor(P.overall(p)), "right")
+      end
+    end
+    txt("VS", retro.W / 2, 56, "sun", "center")
+    txt(C.focus == 4 and "FILM STUDY: THEIR OFFENCE LOSES A STEP." or K.FOCUS[C.focus].name .. " THIS WEEK", retro.W / 2, 190, "slate", "center")
+    txt(M.DIFFS[C.di].name .. "  " .. K.qlen(C) / 60 .. " MINUTE QUARTERS", retro.W / 2, 200, "slate", "center")
+    gui.hints({ { "A", resume and "RESUME" or "PLAY" }, { "X", "SIMULATE" }, { "Y", "SCOUT" }, { "B", "BACK" } })
+  end
+  return gui.push(s)
+end
+
+-- A playoff round the player's club is not in.
+local function simRound()
+  local round = C.post.round
+  K.simRest(C)
+  local lines = {}
+  for _, g2 in ipairs(K.games(C)) do
+    lines[#lines + 1] = T[g2.a].abbr .. " " .. g2.as .. "  AT  " .. T[g2.h].abbr .. " " .. g2.hs
+  end
+  K.endWeek(C)
+  K.save(C)
+  gui.message(K.ROUNDS[round], lines)
+end
+
+-- ---------------------------------------------------------------- the hub
+
+-- This week's story, if there is one. It stays on the career until it is answered, so quitting cannot dodge it.
+function O.event()
+  if C.phase == "off" and not C.off then return end
+  C.event = C.event or E.pick(C)
+  local inst = C.event
+  if not inst then return end
+  local opts = {}
+  for i, c in ipairs(inst.choices) do
+    opts[i] = { c.label, function()
+      local lines = E.resolve(C, inst, i)
+      C.event = nil
+      K.save(C)
+      gui.pop()
+      gui.message(inst.title, lines)
+    end, c.note }
+  end
+  sfx.play("card")
+  gui.choose(inst.title, opts, { text = inst.text, must = true, keep = true, width = 296, notes = true })
+end
+
+function O.hub()
+  local s = {}
+  local function build()
+    local items = {}
+    local function add(label, fn, note)
+      items[#items + 1] = { label = label, fn = fn, note = note }
+    end
+    if C.phase == "off" then
+      add(O.stageName(), function() O.offseason() end, "The next step of the offseason.")
+    elseif K.myGame(C) then
+      local gm, home = K.myGame(C)
+      local opp = home and gm.a or gm.h
+      add((home and "PLAY VS " or "PLAY AT ") .. T[opp].abbr, function() O.pregame() end, T[opp].city .. " " .. T[opp].name .. " (" .. L.record(C.teams[opp]) .. ")")
+      add("AUTO PREPARE", function() O.autoPrepare() end, "Set the lineup, pick the week's training and fill any gaps.")
+    else
+      add("SIMULATE " .. K.ROUNDS[C.post.round], simRound, "Your season is over. Watch the rest of the playoffs.")
+    end
+    add("ROSTER", function() O.roster(C.team) end, "Every player, his ratings and his contract.")
+    add("DEPTH CHART", function() O.depth() end, "Who starts and who waits.")
+    add("TRAINING", function() O.training() end, "What the team works on this week.")
+    if C.phase ~= "off" and K.myGame(C) then
+      add("SCOUT OPPONENT", function()
+        local gm, home = K.myGame(C)
+        O.scout(home and gm.a or gm.h)
+      end, "Strengths, weaknesses and the men to watch.")
+    end
+    add("STANDINGS", function() O.standings() end, "Divisions and the playoff race.")
+    add("SCHEDULE", function() O.schedule() end, "Your games and every score.")
+    if C.post then add("PLAYOFFS", function() O.bracket() end, "The road to the Grand Final.") end
+    add("LEAGUE LEADERS", function() O.leaders() end, "The best numbers in the league.")
+    add("FREE AGENTS", function() O.freeAgents() end, "Players without a club.")
+    add("TRADES", function() O.trades() end, "Swap players with another club.")
+    add("FINANCES", function() O.finances() end, "Income, costs and ticket prices.")
+    add("FACILITIES", function() O.facilities() end, "Build up the stadium and the club.")
+    add("PLAYBOOK", function() O.playbook() end, "Pick the plays you carry on game day.")
+    add("NEWS", function() O.news() end, "What has happened lately.")
+    add("MUSEUM", function() O.museum() end, "Trophies, records and retired greats.")
+    add("SETTINGS", function() O.settings() end, "Quarter length, level and assists.")
+    add("SAVE AND QUIT", function()
+      K.save(C)
+      app.title()
+    end, "Your career is saved every week.")
+    local sel = s.list and s.list.sel or 1
+    s.list = gui.list(items, 14)
+    s.list.sel = C.phase == s.phase and sel or 1
+    s.phase = C.phase
+  end
+  function s:enter() build() end
+  function s:resume()
+    build()
+    O.event()
+  end
+  function s:action(a)
+    if gui.move(self.list, a) then return end
+    if a == "a" then
+      sfx.play("select")
+      gui.selected(self.list).fn()
+    end
+  end
+  function s:draw()
+    O.frame("THE OFFICE")
+    gui.drawList(self.list, 6, 30, 146, 13, function(e, x, y, on)
+      txt(e.label, x + 5, y, on and "white" or "silver")
+    end)
+    local t = C.teams[C.team]
+    local x = 164
+    retro.rect(x, 28, 150, 36, O.accent())
+    retro.rect(x, 62, 150, 2, "black", 0.3)
+    gui.logo(C.team, x + 2, 30)
+    txt(T[C.team].city, x + 40, 33, "white")
+    txt(T[C.team].name, x + 40, 43, "white")
+    txt(C.year, x + 145, 53, "cream", "right")
+    txt("COACH " .. C.coach, x + 2, 69, "cream")
+    txt(L.record(t) .. "  " .. (O.place(C.team) or ""), x + 2, 80, "white")
+    txt("CAP ROOM", x + 2, 94, "silver")
+    txt(gui.cap(K.capRoom(C, C.team)), x + 145, 94, K.capRoom(C, C.team) < 0 and "red" or "white", "right")
+    txt("CASH", x + 2, 104, "silver")
+    txt(gui.cash(t.cash), x + 145, 104, t.cash < 0 and "red" or "white", "right")
+    txt("FANS", x + 2, 114, "silver")
+    gui.rating(x + 70, 114, t.fans, 50)
+    local hurt = injured(C.team)
+    txt("HURT", x + 2, 124, "silver")
+    txt(hurt, x + 145, 124, hurt > 0 and "coral" or "white", "right")
+    retro.rect(x, 135, 150, 1, "steel")
+    local e = gui.selected(self.list)
+    local y = 140
+    for _, line in ipairs(retro.wrap(e.note or "", 148)) do
+      txt(line, x + 2, y, "sun")
+      y = y + 9
+    end
+    y = max(y + 3, 162)
+    local n = C.news[1]
+    if n then
+      txt("LATEST", x + 2, y, "slate")
+      for i, line in ipairs(retro.wrap(n.text, 148)) do
+        if y + i * 9 < 208 then txt(line, x + 2, y + i * 9, "silver") end
+      end
+    end
+    gui.hints({ { "A", "CHOOSE" }, { "L", "PAGE" }, { "R", "PAGE" } })
+  end
+  return gui.push(s)
+end
+
+-- ---------------------------------------------------------------- standings, schedule, playoffs
+
+function O.standings()
+  local s = { page = T[C.team].div }
+  function s:action(a)
+    if back(a) then return end
+    if a == "left" or a == "l" then
+      self.page = (self.page - 2) % 10 + 1
+      sfx.play("move")
+    elseif a == "right" or a == "r" then
+      self.page = self.page % 10 + 1
+      sfx.play("move")
+    end
+  end
+  local function row(tid, y, i, seed)
+    local t = C.teams[tid]
+    local c = tid == C.team and "sun" or "white"
+    if tid == C.team then retro.rect(6, y - 2, 308, 11, "wine", 0.6) end
+    txt(seed or i, 10, y, "slate")
+    txt(T[tid].abbr, 24, y, c)
+    txt(T[tid].name, 50, y, c)
+    txt(t.w, 150, y, c, "right")
+    txt(t.l, 168, y, c, "right")
+    txt(t.t, 186, y, c, "right")
+    txt(string.format("%.3f", L.pct(t)), 224, y, "silver", "right")
+    txt(t.pf, 254, y, "silver", "right")
+    txt(t.pa, 282, y, "silver", "right")
+    txt(t.strk > 0 and "W" .. t.strk or (t.strk < 0 and "L" .. -t.strk or "-"), 310, y, t.strk > 0 and "lime" or "coral", "right")
+  end
+  function s:draw()
+    O.frame("STANDINGS")
+    local div = self.page <= 8
+    txt("< " .. (div and T.divName(self.page) or T.confs[self.page - 8] .. " CONFERENCE") .. " >", retro.W / 2, 28, "sun", "center")
+    for _, h in ipairs({ { "W", 150 }, { "L", 168 }, { "T", 186 }, { "PCT", 224 }, { "PF", 254 }, { "PA", 282 }, { "STK", 310 } }) do
+      txt(h[1], h[2], 40, "slate", "right")
+    end
+    if div then
+      for i, tid in ipairs(L.division(C, self.page)) do row(tid, 40 + i * 13, i) end
+      txt("DIVISION WINNERS AND THE THREE BEST OTHERS", retro.W / 2, 110, "slate", "center")
+      txt("IN EACH CONFERENCE REACH THE PLAYOFFS.", retro.W / 2, 120, "slate", "center")
+    else
+      local conf = self.page - 8
+      local seeds = L.seeds(C, conf)
+      local seedOf = {}
+      for i, tid in ipairs(seeds) do seedOf[tid] = i end
+      local order = {}
+      for i, tid in ipairs(seeds) do order[i] = tid end
+      for _, tid in ipairs(L.conference(C, conf)) do
+        if not seedOf[tid] then order[#order + 1] = tid end
+      end
+      for i, tid in ipairs(order) do
+        if i <= 15 then row(tid, 39 + i * 11, i, seedOf[tid] and "*" .. seedOf[tid] or i) end
+      end
+    end
+    gui.hints({ { "L", "BACK" }, { "R", "NEXT" }, { "B", "CLOSE" } })
+  end
+  return gui.push(s)
+end
+
+local function weekScores(week)
+  local lines = {}
+  for _, gm in ipairs(C.sched[week]) do
+    lines[#lines + 1] = gm.hs and string.format("%s %d  AT  %s %d", T[gm.a].abbr, gm.as, T[gm.h].abbr, gm.hs) or T[gm.a].abbr .. "  AT  " .. T[gm.h].abbr
+  end
+  local s = { overlay = true, list = gui.list(lines, 14) }
+  function s:action(a)
+    if gui.move(self.list, a) then return end
+    if a == "a" or a == "b" then
+      sfx.play("back")
+      gui.pop()
+    end
+  end
+  function s:draw()
+    self.born = self.born or love.timer.getTime()
+    retro.rect(0, 0, retro.W, retro.H, "black", 0.6)
+    gui.boxBegin(60, 14, 200, 204, love.timer.getTime() - self.born)
+    txt("WEEK " .. week, retro.W / 2, 21, "sun", "center")
+    gui.drawList(self.list, 68, 34, 180, 13, function(e, x, y) txt(e, x + 90, y, "white", "center") end)
+    gui.boxEnd()
+  end
+  return gui.push(s)
+end
+
+function O.schedule()
+  local rows = {}
+  for w = 1, L.WEEKS do
+    local gm, home = L.gameOf(C, C.team, w)
+    rows[#rows + 1] = { week = w, gm = gm, home = home }
+  end
+  local s = { list = gui.list(rows, 14) }
+  s.list.sel = min(C.week, L.WEEKS)
+  function s:action(a)
+    if back(a) or gui.move(self.list, a) then return end
+    if a == "a" then
+      sfx.play("select")
+      weekScores(gui.selected(self.list).week)
+    end
+  end
+  function s:draw()
+    O.frame("SCHEDULE")
+    gui.drawList(self.list, 6, 30, 304, 13, function(e, x, y)
+      local gm = e.gm
+      local opp = e.home and gm.a or gm.h
+      txt("WK " .. e.week, x + 4, y, "slate")
+      txt(e.home and "VS" or "AT", x + 44, y, "silver")
+      txt(T[opp].city .. " " .. T[opp].name, x + 62, y, "white")
+      if gm.hs then
+        local my, their = e.home and gm.hs or gm.as, e.home and gm.as or gm.hs
+        txt(my > their and "W" or (my < their and "L" or "T"), x + 236, y, my > their and "lime" or (my < their and "coral" or "sun"))
+        txt(my .. "-" .. their .. (gm.ot and " OT" or ""), x + 250, y, "white")
+      else
+        txt(L.record(C.teams[opp]), x + 250, y, "slate")
+      end
+    end)
+    gui.hints({ { "A", "ALL SCORES" }, { "B", "CLOSE" } })
+  end
+  return gui.push(s)
+end
+
+function O.bracket()
+  local po = C.post
+  local s = { conf = T[C.team].conf }
+  function s:action(a)
+    if back(a) then return end
+    if a == "left" or a == "right" or a == "l" or a == "r" then
+      self.conf = 3 - self.conf
+      sfx.play("move")
+    end
+  end
+  function s:draw()
+    O.frame("PLAYOFFS")
+    txt("< " .. T.confs[self.conf] .. " CONFERENCE >", retro.W / 2, 28, "sun", "center")
+    local alive = {}
+    for _, sd in ipairs(po.alive[self.conf]) do alive[sd] = true end
+    for i, tid in ipairs(po.seeds[self.conf]) do
+      local y = 34 + i * 12
+      local out = po.out[tid]
+      local c = tid == C.team and "sun" or (alive[i] and "white" or "slate")
+      txt(i, 14, y, "slate")
+      txt(T[tid].city .. " " .. T[tid].name, 28, y, c)
+      txt(L.record(C.teams[tid]), 200, y, c)
+      txt(po.champ == tid and "CHAMPIONS" or (out and "OUT: " .. K.ROUNDS[out] or (alive[i] and "ALIVE" or "")), 310, y, po.champ == tid and "lime" or (out and "coral" or "lime"), "right")
+    end
+    local y = 134
+    if po.champ then
+      txt(T[po.champ].city .. " " .. T[po.champ].name .. " ARE CHAMPIONS", retro.W / 2, y, "lime", "center")
+      txt(T[po.final.a].abbr .. " " .. po.final.as .. "   " .. T[po.final.h].abbr .. " " .. po.final.hs, retro.W / 2, y + 12, "white", "center")
+    else
+      txt(K.ROUNDS[po.round], retro.W / 2, y, "sun", "center")
+      local n = 0
+      for _, gm in ipairs(po.games) do
+        if gm.final or gm.conf == self.conf then
+          n = n + 1
+          local line = gm.hs and string.format("%s %d  AT  %s %d", T[gm.a].abbr, gm.as, T[gm.h].abbr, gm.hs) or T[gm.a].abbr .. "  AT  " .. T[gm.h].abbr
+          txt(line, retro.W / 2, y + n * 12, "white", "center")
+        end
+      end
+    end
+    gui.hints({ { "L", "OTHER SIDE" }, { "B", "CLOSE" } })
+  end
+  return gui.push(s)
+end
+
+local BOARDS = {
+  { "py", "PASSING YARDS" }, { "pt", "PASSING TOUCHDOWNS" }, { "ry", "RUSHING YARDS" }, { "rt", "RUSHING TOUCHDOWNS" },
+  { "rc", "CATCHES" }, { "cy", "RECEIVING YARDS" }, { "ct", "RECEIVING TOUCHDOWNS" }, { "tk", "TACKLES" }, { "sk", "SACKS" },
+  { "it", "INTERCEPTIONS" }, { "fm", "FIELD GOALS" },
+}
+function O.leaders()
+  local s = { page = 1 }
+  local function load()
+    s.rows = K.leaders(C, BOARDS[s.page][1], 12)
+  end
+  load()
+  function s:action(a)
+    if back(a) then return end
+    if a == "left" or a == "l" then
+      self.page = (self.page - 2) % #BOARDS + 1
+    elseif a == "right" or a == "r" then
+      self.page = self.page % #BOARDS + 1
+    else
+      return
+    end
+    sfx.play("move")
+    load()
+  end
+  function s:draw()
+    O.frame("LEAGUE LEADERS")
+    local key = BOARDS[self.page][1]
+    txt("< " .. BOARDS[self.page][2] .. " >", retro.W / 2, 28, "sun", "center")
+    for i, p in ipairs(self.rows) do
+      local y = 30 + i * 13
+      local c = p.team == C.team and "sun" or "white"
+      if p.team == C.team then retro.rect(6, y - 2, 308, 11, "wine", 0.6) end
+      txt(i, 22, y, "slate", "right")
+      txt(p.pos, 30, y, "silver")
+      txt(p.name, 52, y, c)
+      txt(T[p.team].abbr, 232, y, "silver")
+      txt(p.st[key], 308, y, c, "right")
+    end
+    if #self.rows == 0 then txt("NO GAMES PLAYED YET", retro.W / 2, 100, "slate", "center") end
+    gui.hints({ { "L", "BACK" }, { "R", "NEXT" }, { "B", "CLOSE" } })
+  end
+  return gui.push(s)
+end
+
+-- ---------------------------------------------------------------- scouting, training, news
+
+function O.scout(tid)
+  local mine, theirs = L.units(C, C.team), L.units(C, tid)
+  local men = L.roster(C, tid)
+  table.sort(men, L.byOverall)
+  local notes = {}
+  local function note(text) notes[#notes + 1] = text end
+  if theirs.pass - theirs.run > 4 then note("THEY LIVE BY THE PASS. THE DEEP CALL SLOWS THEM.") end
+  if theirs.run - theirs.pass > 4 then note("THEY WANT TO RUN. RUN STOP ON EARLY DOWNS.") end
+  if theirs.rush - mine.pblk > 5 then note("THEIR PASS RUSH BEATS YOUR LINE. THROW QUICKLY.") end
+  if mine.pass - theirs.pdef > 5 then note("THEIR COVERAGE IS SOFT. GO DEEP.") end
+  if mine.run - theirs.rdef > 5 then note("THEY CANNOT STOP THE RUN. POUND IT.") end
+  if theirs.pdef - mine.pass > 5 then note("THEIR SECONDARY IS STRONG. RUN AND THROW SHORT.") end
+  if #notes == 0 then note("AN EVEN MATCH. NO OBVIOUS WEAKNESS.") end
+  local s = {}
+  function s:action(a) back(a) end
+  function s:draw()
+    O.frame("SCOUTING")
+    retro.rect(8, 28, 304, 17, O.accent(tid))
+    gui.logo(tid, 10, 28, true)
+    txt(T[tid].city .. " " .. T[tid].name .. "  " .. L.record(C.teams[tid]), 30, 33, "white")
+    local rows = {
+      { "PASSING", theirs.pass, "YOUR PASS DEFENCE", mine.pdef }, { "RUNNING", theirs.run, "YOUR RUN DEFENCE", mine.rdef },
+      { "PASS DEFENCE", theirs.pdef, "YOUR PASSING", mine.pass }, { "RUN DEFENCE", theirs.rdef, "YOUR RUNNING", mine.run },
+    }
+    for i, r in ipairs(rows) do
+      local y = 36 + i * 11
+      txt(r[1], 10, y, "silver")
+      gui.rating(84, y, r[2], 40)
+      txt(r[3], 160, y, "slate")
+      gui.rating(264, y, r[4], 26)
+    end
+    txt("MEN TO WATCH", 10, 96, "sun")
+    for i = 1, min(5, #men) do
+      local p = men[i]
+      local y = 96 + i * 10
+      txt(p.pos, 10, y, "silver")
+      txt(p.name, 32, y, "white")
+      txt(P.overall(p), 190, y, gui.ratingColor(P.overall(p)), "right")
+      if p.inj > 0 then txt("HURT", 200, y, "coral") end
+    end
+    local y = 162
+    for _, text in ipairs(notes) do
+      for _, line in ipairs(retro.wrap(text, 300)) do
+        if y < 206 then txt(line, 10, y, "cream") end
+        y = y + 10
+      end
+    end
+    gui.hints({ { "B", "CLOSE" } })
+  end
+  return gui.push(s)
+end
+
+function O.training()
+  local s = { sel = C.focus }
+  function s:action(a)
+    if back(a) then return end
+    if a == "up" or a == "down" then
+      self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % #K.FOCUS + 1
+      sfx.play("move")
+    elseif a == "a" then
+      C.focus = self.sel
+      sfx.play("select")
+    end
+  end
+  function s:draw()
+    O.frame("TRAINING")
+    txt("WHAT DOES THE TEAM WORK ON THIS WEEK?", 10, 30, "cream")
+    for i, f in ipairs(K.FOCUS) do
+      local y = 32 + i * 22
+      local on = i == self.sel
+      retro.rect(8, y - 3, 304, 20, on and "wine" or "steel", on and 1 or 0.4)
+      txt(f.name, 14, y, on and "white" or "silver")
+      txt(f.note, 14, y + 9, on and "cream" or "slate")
+      if i == C.focus then txt("CHOSEN", 306, y, "lime", "right") end
+    end
+    local hurt = {}
+    for _, p in ipairs(L.roster(C, C.team)) do
+      if p.inj > 0 then hurt[#hurt + 1] = p end
+    end
+    txt(#hurt == 0 and "NOBODY IS HURT." or "ON THE TRAINER'S TABLE", 10, 148, "sun")
+    for i, p in ipairs(hurt) do
+      if i <= 5 then txt(p.pos .. " " .. p.name .. "  " .. p.inj .. (p.inj == 1 and " WEEK" or " WEEKS"), 10, 148 + i * 10, "coral") end
+    end
+    gui.hints({ { "A", "CHOOSE" }, { "B", "CLOSE" } })
+  end
+  return gui.push(s)
+end
+
+function O.news()
+  local lines = {}
+  for _, n in ipairs(C.news) do
+    local wrapped = retro.wrap(n.text, 290)
+    for i, line in ipairs(wrapped) do lines[#lines + 1] = { text = line, first = i == 1 } end
+  end
+  local s = { list = gui.list(lines, 15) }
+  function s:action(a)
+    if back(a) then return end
+    gui.move(self.list, a)
+  end
+  function s:draw()
+    O.frame("NEWS")
+    gui.drawList(self.list, 6, 30, 304, 12, function(e, x, y)
+      if e.first then retro.rect(x + 3, y + 2, 3, 3, "sun") end
+      txt(e.text, x + 10, y, e.first and "white" or "silver")
+    end)
+    gui.hints({ { "B", "CLOSE" } })
+  end
+  return gui.push(s)
+end
+
+-- Entry points. slot is 1..3.
+-- The whole game dresses in the coach's club: plates, headers and wipes take its two colours.
+local function dress()
+  local trim = T[C.team].helmet
+  local main = O.accent()
+  if trim == main or trim == "night" or trim == "black" or trim == "steel" or trim == "navy" then trim = "white" end
+  skin.colors = { main, trim }
+end
+
+function O.open(career)
+  C = career
+  dress()
+  gui.reset()
+  if C.fan then return O.fantasy() end
+  O.hub()
+  if C.phase ~= "off" and save.exists(K.matchKey(C.slot)) and K.myGame(C) then O.pregame() else O.event() end
+end
+
+require("gridiron.front")(O)
+
+return O
