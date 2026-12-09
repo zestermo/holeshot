@@ -394,6 +394,7 @@ return {
     text = {
       "Take over a club or found your own, with its name, emblem and kit. You run it between games and play its matches.",
       "The careers screen also has Exhibition, one game between any two clubs, and the Practice Field: any drill, with no clock and no score.",
+      "Every club is known for something: a ground game, the deep ball, a pass rush, ball hawks. Scouting says what, and how to play against it.",
       "Fourth down: the Special page of the huddle has the punt and the field goal.",
       "Big plays are replayed, and Y on a result shows it again.",
       "Settings, in the office, turns the move pad, the defender and the passing help on or off.",

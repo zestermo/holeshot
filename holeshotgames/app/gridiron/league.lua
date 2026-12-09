@@ -181,6 +181,24 @@ function L.newSeason(C)
 end
 
 -- o: seed, coach, team, year, qi, di.
+-- How a club's identity bends the squad a new league gives it. For each position: t is added to the overall
+-- every man there is made to, and the other entries are added to one rating each afterwards (P.SPD and the
+-- like, or 9 to 11 for the position's own skills). What one group gains another gives up, so no identity is a
+-- better club than another, only a different one.
+local SHAPE = {
+  ground = { RB = { t = 5 }, OL = { t = 2, [9] = -4, [10] = 4 }, TE = { t = 0, [9] = -3, [10] = 5 }, QB = { t = -3 }, WR = { t = -2 } },
+  deep = { QB = { t = 1, [9] = -3, [10] = 7 }, WR = { t = 3, [P.SPD] = 3 }, RB = { t = -3 }, TE = { t = -2 }, OL = { t = 0, [9] = 2, [10] = -2 } },
+  quick = { QB = { t = 2, [9] = 4, [10] = -6 }, TE = { t = 3 }, WR = { t = 0, [P.SPD] = -2, [10] = 4 }, OL = { t = 0, [9] = 3, [10] = -3 }, RB = { t = -3 } },
+  mobile = { QB = { t = 0, [P.SPD] = 17, [P.ACC] = 13, [P.AGI] = 12, [9] = -3 }, RB = { t = 2 }, WR = { t = -2 } },
+  rush = { DL = { t = 4, [9] = 4, [10] = -3 }, LB = { t = 0, [9] = 3 }, CB = { t = -2 }, S = { t = -3 } },
+  hawks = { CB = { t = 6, [11] = 5 }, S = { t = 5, [11] = 5 }, DL = { t = -3 }, LB = { t = -1 } },
+  wall = { DL = { t = 2, [9] = -4, [10] = 5 }, LB = { t = 3, [11] = 3 }, CB = { t = -2 }, S = { t = -2 } },
+}
+
+local function shaped(tid, pos)
+  return SHAPE[T[tid].off] and SHAPE[T[tid].off][pos] or (SHAPE[T[tid].def] and SHAPE[T[tid].def][pos])
+end
+
 function L.new(o)
   local C = {
     v = 1, seed = o.seed, coach = o.coach or "COACH", team = o.team or 1, year = o.year or 2027, qi = o.qi or 2, di = o.di or 2,
@@ -194,7 +212,19 @@ function L.new(o)
       for n = 1, P.ROSTER[pos] do
         local starter = n <= P.START[pos]
         local target = starter and g:randomNormal(5.5, 73.5 + quality) or g:randomNormal(4.5, 62 + quality)
-        L.add(C, P.new(g, pos, floor(max(45, min(95, target)) + 0.5)), tid)
+        local sh = shaped(tid, pos)
+        local p = P.new(g, pos, floor(max(45, min(95, target + (sh and sh.t or 0))) + 0.5))
+        if sh then
+          for i, d in pairs(sh) do
+            if i ~= "t" then p.r[i] = max(20, min(99, p.r[i] + d)) end
+          end
+          p.pot, p.sal = max(p.pot, P.overall(p)), P.worth(p)
+        end
+        -- The club's best receiver or safety has the knack its identity is built on.
+        if n == 1 and not p.tr and ((pos == "WR" and T[tid].off == "deep") or (pos == "S" and T[tid].def == "hawks")) then
+          p.tr = { pos == "WR" and "deep" or "hawk" }
+        end
+        L.add(C, p, tid)
       end
     end
     -- Bring an over-cap roster under it by trimming every salary a little.

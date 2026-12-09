@@ -191,7 +191,8 @@ function D.passChance(d, ctx)
   if d.togo >= 7 then passP = 0.68 elseif d.togo <= 2 then passP = 0.36 end
   if d.down == 3 and d.togo >= 4 then passP = 0.8 end
   if late and ctx.lead < 0 then passP = 0.86 elseif late and ctx.lead > 0 then passP = passP - 0.25 end
-  return passP + (d.off.u.pass - d.off.u.run) * 0.004
+  local style = T[d.off.tid] and T.OFF[T[d.off.tid].off]
+  return passP + (d.off.u.pass - d.off.u.run) * 0.004 + (style and style.pass or 0)
 end
 
 -- Moves the chains after a gain: safety, touchdown, first down or the next down.
@@ -320,6 +321,11 @@ function D.step(d, ctx, g, call, edge)
   local ev = { time = TIME.run, gain = 0, from = d.yl }
   d.plays = d.plays + 1
 
+  if not call then
+    -- A club with an identity on defence makes its favourite call more often: 2 blitz, 3 run stop, 4 deep.
+    local lean = def.tid and T[def.tid] and ({ rush = 2, wall = 3, hawks = 4 })[T[def.tid].def]
+    if lean and g:random() < 0.28 and not (lean == 4 and d.togo <= 3) and not (lean == 3 and d.togo >= 8) then call = lean end
+  end
   if not call then
     local r = g:random()
     if d.togo <= 2 then

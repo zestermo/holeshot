@@ -306,6 +306,7 @@ function M:lineUp(play)
   love.math.setRandomSeed(self.g:random(1, 2000000000))
   S.setup(play, self:los(), {
     diff = self.diff, kits = self.kits, down = m.down, togo = m.togo, off = self.mine.lu, def = self.theirs.lu,
+    dstyle = self.opp.def,
   })
   self.mode = "presnap"
   sfx.play("select")
@@ -777,8 +778,14 @@ local function oppPlay(self)
   if self.o.they then pass = self.o.they == "pass" end
   local short = d.togo <= 1 or d.yl >= 97
   local pool = {}
+  -- His club's favourite plays go in three times over.
+  local style = T.OFF[self.opp.off]
+  local fav = {}
+  for _, name in ipairs(style.plays or {}) do fav[name] = true end
   for _, p in ipairs(book.plays) do
-    if (p.kind == "pass") == pass and (p.form == "GOAL LINE") == short then pool[#pool + 1] = p end
+    if (p.kind == "pass") == pass and (p.form == "GOAL LINE") == short then
+      for _ = 1, fav[p.name] and 3 or 1 do pool[#pool + 1] = p end
+    end
   end
   if #pool == 0 then pool = book.plays end
   local play = pool[self.g:random(#pool)]
@@ -806,7 +813,7 @@ function M:defPreview()
   love.math.setRandomSeed(self.dseed)
   S.setup(self.oppPlay, 10 + d.yl, {
     diff = self.ddiff, kits = self.dkits, down = d.down, togo = d.togo, off = self.theirs.lu, def = self.mine.lu,
-    ai = true, flip = true, call = CALLS[self.call], user = self.duser > 0 and self.duser or nil,
+    ai = true, flip = true, call = CALLS[self.call], user = self.duser > 0 and self.duser or nil, ostyle = self.opp.off,
   })
 end
 
@@ -1364,6 +1371,12 @@ local function drawHuddle(self)
   for i, line in ipairs(retro.wrap(note, w - 14)) do
     retro.text(line, x + 7, y + 73 + (i - 1) * 9, { c = "cream" })
   end
+  -- What the other side's defence is known for, on a tab under the sheet.
+  if self.opp.def ~= "balanced" then
+    skin.panel(x, y + 106, w, 14, 0.8)
+    retro.text("THEIR D", x + 7, y + 109, { c = "slate" })
+    retro.text(T.DEF[self.opp.def].name, x + w - 9, y + 109, { c = "coral", align = "right" })
+  end
 end
 
 -- The defensive call sheet, on the side of the screen behind the offence so the coach's own men stay in view.
@@ -1371,7 +1384,7 @@ local function drawDefHuddle(self)
   local w, y = 128, 30
   local age = love.timer.getTime() - hud.at
   local x = retro.W - 6 - w + floor(150 * math.exp(-age * 15))
-  skin.panel(x, y, w, 130)
+  skin.panel(x, y, w, 140)
   skin.plate(x + 3, y + 4, w - 10, 12, skin.colors[1])
   retro.text("YOUR DEFENCE", x + w / 2, y + 6, { align = "center", c = "white", shadow = true })
   local want = y + 20 + (self.call - 1) * 10
@@ -1389,10 +1402,11 @@ local function drawDefHuddle(self)
   for i, line in ipairs(retro.wrap(CALL_NOTES[self.call], w - 14)) do
     retro.text(line, x + 7, y + 63 + (i - 1) * 9, { c = "cream" })
   end
-  retro.text("THEY SHOW " .. self.oppPlay.form, x + 7, y + 103, { c = "sun" })
+  retro.text(T.OFF[self.opp.off].name, x + 7, y + 104, { c = "coral" })
+  retro.text("THEY SHOW " .. self.oppPlay.form, x + 7, y + 114, { c = "sun" })
   local u = S.USERS[self.duser]
-  retro.text("YOU PLAY", x + 7, y + 116, { c = "slate" })
-  retro.text(u and u.name or "NOBODY", x + w - 9, y + 116, { c = u and "lime" or "silver", align = "right" })
+  retro.text("YOU PLAY", x + 7, y + 125, { c = "slate" })
+  retro.text(u and u.name or "NOBODY", x + w - 9, y + 125, { c = u and "lime" or "silver", align = "right" })
 end
 
 local function drawPat(self)

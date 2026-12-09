@@ -997,6 +997,12 @@ function K.prospects(C)
   return out
 end
 
+-- What a draft pick at each position is worth extra to a club of each identity.
+local FITS = {
+  ground = { RB = 4, OL = 3, TE = 2 }, deep = { QB = 3, WR = 4 }, quick = { QB = 3, TE = 3, WR = 2 }, mobile = { QB = 3, RB = 3 },
+  rush = { DL = 4, LB = 2 }, hawks = { CB = 4, S = 4 }, wall = { DL = 3, LB = 4 }, balanced = {},
+}
+
 local function need(by, pos)
   local have = by[pos] or 0
   return have < P.START[pos] and 9 or (have < P.ROSTER[pos] and 4 or (have > P.ROSTER[pos] and -8 or 0))
@@ -1022,7 +1028,8 @@ function K.autoPick(C)
   for _, id in ipairs(C.draft.pool) do
     local p = C.players[id]
     if p.team == -2 then
-      local s = P.overall(p) * 0.55 + p.pot * 0.45 + need(by, p.pos) + ((p.id * 31 + C.draft.pick * 17) % 7)
+      -- A club drafts for what it is known for.
+      local s = P.overall(p) * 0.55 + p.pot * 0.45 + need(by, p.pos) + ((p.id * 31 + C.draft.pick * 17) % 7) + (FITS[T[tid].off][p.pos] or 0) + (FITS[T[tid].def][p.pos] or 0)
       if not bs or s > bs then bestP, bs = p, s end
     end
   end

@@ -308,7 +308,8 @@ function O.versus(gm, scene, go)
     txt(t.city, cx, 154, "white", "center")
     local scale = math.min(0.8, 132 / retro.displayWidth("gridiron_head", t.name))
     skin.head(t.name, cx, 163, { align = "center", c = "sun", s = scale })
-    txt(gm.lines and gm.lines[tid] or L.record(C.teams[tid]), cx, 184, "cream", "center")
+    txt(gm.lines and gm.lines[tid] or L.record(C.teams[tid]), cx, 178, "cream", "center")
+    txt(T.identity(tid), cx, 187, "white", "center")
   end
   function s:draw()
     local t = self.t
@@ -449,8 +450,9 @@ function O.exhibition()
     gui.frame("EXHIBITION", "ONE GAME, ANY TWO CLUBS", O.accent(e.me))
     local function club(tid, cx, label)
       gui.logo(tid, cx - 24, 30, 48)
-      txt(label, cx, 80, "slate", "center")
-      txt(T[tid].abbr .. "  OFF " .. floor(unit(tid).off + 0.5) .. "  DEF " .. floor(unit(tid).def + 0.5), cx, 90, "cream", "center")
+      txt(label, cx < 160 and cx - 32 or cx + 32, 50, "slate", cx < 160 and "right" or "left")
+      txt(T[tid].abbr .. "  OFF " .. floor(unit(tid).off + 0.5) .. "  DEF " .. floor(unit(tid).def + 0.5), cx, 80, "cream", "center")
+      txt(T.identity(tid), cx < 160 and 80 or 240, 90, "sun", "center")
     end
     club(e.me, 84, "YOU")
     club(e.opp, retro.W - 84, "THEM")
@@ -1005,8 +1007,12 @@ function O.scout(tid)
   table.sort(men, L.byOverall)
   local notes = {}
   local function note(text) notes[#notes + 1] = text end
-  if theirs.pass - theirs.run > 4 then note("THEY LIVE BY THE PASS. THE DEEP CALL SLOWS THEM.") end
-  if theirs.run - theirs.pass > 4 then note("THEY WANT TO RUN. RUN STOP ON EARLY DOWNS.") end
+  -- What the club is known for comes first, then what the numbers say.
+  local off, def = T.OFF[T[tid].off], T.DEF[T[tid].def]
+  if off.tip then note(off.tip) end
+  if def.tip then note(def.tip) end
+  if not off.tip and theirs.pass - theirs.run > 4 then note("THEY LIVE BY THE PASS. THE DEEP CALL SLOWS THEM.") end
+  if not off.tip and theirs.run - theirs.pass > 4 then note("THEY WANT TO RUN. RUN STOP ON EARLY DOWNS.") end
   if theirs.rush - mine.pblk > 5 then note("THEIR PASS RUSH BEATS YOUR LINE. THROW QUICKLY.") end
   if mine.pass - theirs.pdef > 5 then note("THEIR COVERAGE IS SOFT. GO DEEP.") end
   if mine.run - theirs.rdef > 5 then note("THEY CANNOT STOP THE RUN. POUND IT.") end
@@ -1030,19 +1036,21 @@ function O.scout(tid)
       txt(r[3], 160, y, "slate")
       gui.rating(264, y, r[4], 26)
     end
-    txt("MEN TO WATCH", 10, 96, "sun")
-    for i = 1, min(5, #men) do
+    txt("KNOWN FOR", 10, 92, "sun")
+    txt(T.identity(tid), 72, 92, "white")
+    txt("MEN TO WATCH", 10, 104, "sun")
+    for i = 1, min(4, #men) do
       local p = men[i]
-      local y = 96 + i * 10
+      local y = 104 + i * 10
       txt(p.pos, 10, y, "silver")
       txt(p.name, 32, y, "white")
       txt(P.overall(p), 190, y, gui.ratingColor(P.overall(p)), "right")
       if p.inj > 0 then txt("HURT", 200, y, "coral") end
     end
-    local y = 162
+    local y = 158
     for _, text in ipairs(notes) do
       for _, line in ipairs(retro.wrap(text, 300)) do
-        if y < 206 then txt(line, 10, y, "cream") end
+        if y < 208 then txt(line, 10, y, "cream") end
         y = y + 10
       end
     end

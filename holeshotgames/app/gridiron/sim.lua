@@ -138,6 +138,12 @@ local function make(team, pos, x, y, pl)
 end
 
 local function pickCall(down, togo)
+  -- A defence with an identity makes its favourite call more often: a pass rush blitzes, a run wall crowds the
+  -- line when a run is likely, and ball hawks sit deep when a long throw is.
+  local st, lean = S.dstyle, random()
+  if st == "rush" and lean < 0.3 then return "blitz" end
+  if st == "wall" and lean < 0.32 and togo <= 6 and down <= 2 then return "run" end
+  if st == "hawks" and lean < 0.32 and togo >= 6 then return "deep" end
   local r = random()
   if togo <= 2 then return r < 0.45 and "blitz" or (r < 0.8 and "man2" or "zone3") end
   if down >= 3 and togo >= 7 then return r < 0.5 and "zone3" or (r < 0.8 and "man2" or "blitz") end
@@ -289,6 +295,8 @@ local function reset(play, los, o)
   S.play, S.los, S.diff, S.kits = play, los, o.diff, o.kits
   -- ai: the computer runs the offence and the player's side defends. flip: draw the play mirrored.
   S.ai, S.flip = o.ai or false, o.flip or false
+  -- What the computer's side is known for: its offence when it has the ball, its defence when the coach has.
+  S.ostyle, S.dstyle = o.ostyle, o.dstyle
   S.aiT, S.aiRead, S.aiPanic, S.aiLook, S.aiHurry = 0, 0, nil, nil, false
   S.breaks = 0
   -- The defender the player steers when his side defends (nil when he only watches), his own wind, and the
@@ -369,6 +377,15 @@ function S.snap()
   -- The computer's quarterback takes his first look after his drop, a little later behind a run fake.
   S.aiRead = 1.2 + random() * 0.6 + (S.play.fake and 0.3 or 0)
   S.aiClock = 2.3 + random() * 1.1 + (S.play.fake and 0.3 or 0)
+  -- A quick-passing side has it out sooner; a deep-ball side waits for its routes to get downfield.
+  if S.ostyle == "quick" then
+    S.aiRead, S.aiClock = S.aiRead - 0.35, S.aiClock - 0.3
+  elseif S.ostyle == "deep" then
+    S.aiRead, S.aiClock = S.aiRead + 0.3, S.aiClock + 0.45
+  elseif S.ostyle == "mobile" then
+    -- A running passer gives up on the pocket early, while there is still room to run.
+    S.aiClock = S.aiClock - 0.3
+  end
   if S.play.keeper then
     S.scramble, S.handed = true, true
     S.readT = (S.play.read or 0) + S.diff.react * 0.5
@@ -984,16 +1001,44 @@ local function aiPass()
   S.aiT = S.t + 0.3
   local wait = S.t - S.aiRead
   local hot = S.aiPanic and S.aiPanic >= 0.12
+  -- A running passer who is flushed takes off more often than not, without a last look downfield, if there is
+  -- with room in front of him.
+  if hot and S.ostyle == "mobile" and S.aiPanic >= 0.3 then
+    local crowd = 0
+    for _, d in ipairs(S.def) do
+      if d.state == "ok" and d.x > q.x - 1 and d.x < q.x + 13 and abs(d.y - q.y) < 7 then crowd = crowd + 1 end
+    end
+    if crowd <= 1 then
+      S.scramble, S.charge = true, nil
+      S.readT = S.t + S.diff.react * 0.5
+      return goDownfield()
+    end
+  end
   local need = clamp(3.2 - wait * 0.5, 1.8, 3.2)
+  local style = S.ostyle
+  if style == "quick" then need = need - 0.5 end
   local best, bs
   local n = #S.eligible
   S.aiLook = (S.aiLook or random(n)) % n + 1
-  -- In a hurry he looks at everybody and takes less.
+  -- In a hurry he looks at everybody and takes less. A deep-ball passer looks at everybody too, and of the men
+  -- who are open he takes the one furthest downfield.
   for i, r in ipairs(S.eligible) do
-    if r.state == "ok" and S.t >= r.route.delay + 0.3 and (hot or i == S.aiLook) then
-      local _, open = nearestDef(r.x, r.y)
+    if r.state == "ok" and S.t >= r.route.delay + 0.3 and (hot or style == "deep" or i == S.aiLook) then
+      local e, open = nearestDef(r.x, r.y)
       local depth = r.x - S.los
-      if open >= (hot and 1.5 or need) + max(0, depth - 10) * 0.07 and (not bs or open > bs) then best, bs = r, open end
+      -- Downfield with his man trailing and nobody over the top, a receiver is open enough for a passer who
+      -- likes to throw long.
+      if style == "deep" and depth >= 12 and e and e.x < r.x - 0.4 and open > 1 then
+        local over = false
+        for _, d in ipairs(S.def) do
+          if d.state == "ok" and d.x > r.x + 1 and dist(d.x, d.y, r.x, r.y) < 4.5 then over = true end
+        end
+        if not over then open = max(open, 3.6) end
+      end
+      local want = open + (style == "deep" and not hot and max(0, depth) * 0.22 or 0)
+      -- He holds the ball for a long one until his clock has nearly run out, and only then looks short.
+      local held = style == "deep" and not hot and depth < 10 and S.t < S.aiClock - 0.4
+      if not held and open >= (hot and 1.5 or need) + max(0, depth - 10) * (style == "deep" and 0.03 or 0.07) and (not bs or want > bs) then best, bs = r, want end
     end
   end
   if best then
@@ -1009,7 +1054,8 @@ local function aiPass()
     return throw(best, far < 8 and 0.2 or 0.75, lob, ax, ay)
   end
   if not hot then return end
-  if S.aiPanic < 0.5 then return throwAway() end
+  -- Most passers throw it away as often as they run. A running passer nearly always runs.
+  if S.aiPanic < (style == "mobile" and 0.2 or 0.5) then return throwAway() end
   S.scramble, S.charge = true, nil
   S.readT = S.t + S.diff.react * 0.5
   goDownfield()

@@ -52,6 +52,54 @@ for i, t in ipairs(list) do
   }
 end
 
+-- What each club is known for: how it likes to move the ball and how it likes to stop it. A club's identity
+-- shapes the squad a new league gives it (L.new), what its coach calls on the field and in simulated games, and
+-- who it drafts. tip is what the scouts tell a coach who has to play against it; plays are the ones its coach
+-- leans on, by name.
+T.OFF = {
+  ground = { name = "GROUND GAME", note = "Runs first, behind a heavy line.", pass = -0.13,
+    tip = "THEY WANT TO RUN. CALL RUN STOP ON EARLY DOWNS AND MAKE THEM THROW." },
+  deep = { name = "DEEP BALL", note = "A big arm and fast receivers.", pass = 0.05,
+    tip = "THEY THROW LONG. THE DEEP CALL KEEPS IT IN FRONT OF YOU.",
+    plays = { "FOUR VERTS", "PLAY ACTION", "DEEP SHOT", "POST AND DIG", "HB WHEEL", "HITCH AND GO", "TWIN POSTS", "DAGGER", "SAIL", "SWITCH", "SEAM READ" } },
+  quick = { name = "QUICK PASS", note = "Short throws, on time.", pass = 0.08,
+    tip = "THE BALL IS OUT FAST, SO A BLITZ SELDOM GETS THERE. COVER AND TACKLE.",
+    plays = { "SLANTS", "STICK", "MESH", "SCREEN", "HB SWING", "ALL HITCH", "SPACING", "TEXAS", "BUBBLE", "SNAG", "SHALLOW", "PIVOT", "TUNNEL SCREEN", "POP PASS" } },
+  mobile = { name = "RUNNING PASSER", note = "A quarterback who runs when the pocket breaks.", pass = -0.03,
+    tip = "THEIR QUARTERBACK RUNS WHEN HE IS CHASED. PLAY A LINEBACKER AND STAY IN FRONT OF HIM.",
+    plays = { "KEEPER SWEEP", "QB DRAW", "BOOTLEG", "PISTOL DIVE", "ZONE WEAK", "PISTOL CROSS", "POP PASS" } },
+  balanced = { name = "BALANCED", note = "Nothing they lean on.", pass = 0 },
+}
+T.DEF = {
+  rush = { name = "PASS RUSH", note = "They come after the passer.",
+    tip = "THEY BLITZ MORE THAN ANYBODY. THROW QUICKLY, OR RUN A DRAW AT THEM." },
+  hawks = { name = "BALL HAWKS", note = "A secondary that takes the ball away.",
+    tip = "THEIR SECONDARY SITS ON LONG THROWS. RUN, AND THROW SHORT." },
+  wall = { name = "RUN WALL", note = "Nothing up the middle.",
+    tip = "THEY CROWD THE LINE TO STOP THE RUN. THROW OVER THEM." },
+  balanced = { name = "BALANCED", note = "Nothing they lean on." },
+}
+local IDENTITY = {
+  PDX = { "deep", "rush" }, SEA = { "quick", "hawks" }, SDG = { "deep", "hawks" }, LAX = { "mobile", "balanced" },
+  DEN = { "ground", "rush" }, SLC = { "ground", "wall" }, BOI = { "ground", "wall" }, LVG = { "deep", "balanced" },
+  ARI = { "quick", "rush" }, DAL = { "balanced", "wall" }, HOU = { "deep", "balanced" }, ABQ = { "mobile", "hawks" },
+  KCP = { "balanced", "rush" }, OKL = { "mobile", "rush" }, OMA = { "ground", "wall" }, MIN = { "ground", "balanced" },
+  DET = { "quick", "wall" }, CHI = { "ground", "wall" }, CLE = { "balanced", "rush" }, MKE = { "ground", "balanced" },
+  NYS = { "deep", "hawks" }, BOS = { "quick", "hawks" }, PHI = { "balanced", "wall" }, PIT = { "balanced", "rush" },
+  CAR = { "quick", "rush" }, ATL = { "deep", "balanced" }, MIA = { "mobile", "hawks" }, NSH = { "quick", "balanced" },
+  IND = { "deep", "rush" }, STL = { "balanced", "hawks" }, MEM = { "quick", "hawks" }, NOL = { "mobile", "balanced" },
+}
+for i = 1, #list do
+  local id = IDENTITY[T[i].abbr]
+  T[i].off, T[i].def = id[1], id[2]
+end
+
+-- A club's identity in a few words, as "GROUND GAME, RUN WALL".
+function T.identity(tid)
+  local t = T[tid]
+  return T.OFF[t.off].name .. ", " .. T.DEF[t.def].name
+end
+
 -- Names a coach can give a club he founds, besides the one the city's club has, the names that go with the spare
 -- emblems and one he types himself.
 T.SPARE = { "HOLESHOTS", "REDLINES", "GEARHEADS", "FUELERS", "SLIPSTREAM", "IRONSIDES", "NIGHT SHIFT", "LOWRIDERS" }
