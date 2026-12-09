@@ -162,6 +162,11 @@ end
 -- Gives every town its name and what the nation's discoveries and trade change.
 function G:refreshTowns()
   local bonus = Realm.bonus(self.realm)
+  local look = D.LOOK[self.realm.tech.era] or 1
+  if view.look ~= look then
+    view.look = look
+    view.dirty()
+  end
   local terr = self.realm.atlas.terr
   for _, t in ipairs(self.towns) do
     t.name = terr[t.land].name
@@ -176,6 +181,7 @@ function G:refreshTowns()
     end
     t.city.bonus = b
     t.world.smoke = 1 + b.smoke   -- how much smoke takes off land value here
+    t.world.look = look
     t.city.governed = t.governor ~= "off"
     t.city.market = self.capital.market
   end

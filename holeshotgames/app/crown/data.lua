@@ -116,6 +116,14 @@ D.FOOD_MARGIN = 1.2        -- farms keep spreading until they could grow this mu
 D.EXPORT_PRICE = 0.1       -- gold for each food that does not fit in storage
 D.TAX_START, D.TAX_MAX = 10, 20
 D.TAX_PER_WORKER = 0.0025  -- gold per worker, per tick, per tax point
+-- Three rates. Every worker pays at the rate of where they work: shops, works (camps, quarries, mines, workshops),
+-- or homes for the fields and the services. The homes rate weighs on the mood; the other two on what shops sell
+-- and works make: D.TAX_DRAG more at no tax, as much less at twice the starting rate.
+D.TAXES = { { key = "tax", name = "Homes" }, { key = "taxShop", name = "Shops" }, { key = "taxWorks", name = "Works" } }
+D.TAX_DRAG = 0.3
+-- Which of the three looks buildings take in each age: thatch and timber, then masonry and brick, then brick,
+-- steel and concrete. A building keeps the look of the age it was raised or last grew in until the town renews it.
+D.LOOK = { 1, 1, 2, 2, 3, 3 }
 D.SERVICES = 0.3           -- gold per resident, per turn: watchmen, clerks and the upkeep of streets
 D.GOV_WAGE, D.GOV_WAGE_HEAD = 2, 0.1   -- a governor's pay per turn, and more for each resident governed
 D.ROAD_UPKEEP = 0.1        -- gold per road tile, per turn

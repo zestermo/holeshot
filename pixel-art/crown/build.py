@@ -351,6 +351,170 @@ def townhouse():
     return finish(img)
 
 
+TILE = ramp("#c8703a", 5, 12, 0.5, 0.5)
+STEEL = ramp("#7f8fa3", 5, 10, 0.5, 0.55)
+SOOT = ramp("#8f4a3c", 5, 10, 0.5, 0.5)
+CONCRETE = ramp("#bdb8ab", 5, 8, 0.4, 0.55)
+GLASS, LAMP = "#29366f", "#ffcd75"
+
+
+def stack(img, cx, yb, al, be, z, tall, rp=BRICK, smoke=False):
+    """A chimney two pixels wide standing on the footprint point (al, be) from height z."""
+    vx, vy = P(cx, yb, al, be, z)
+    vx, vy = int(round(vx)), int(round(vy))
+    for dx in (0, 1):
+        vline(img, vx + dx, vy - tall, vy, rp[1 if dx else 3])
+    hline(img, vx, vx + 1, vy - tall - 1, ROCK[3])
+    if smoke:
+        for x, y in ((vx, vy - tall - 3), (vx + 1, vy - tall - 5), (vx, vy - tall - 7), (vx + 2, vy - tall - 8)):
+            put(img, x, y, "#c9c2b0")
+            put(img, x + 1, y, "#f4f4f4")
+
+
+def home_age(hw, h, rh, walls, roof, seed, windows=1, band=None, tall=4):
+    """A home of a later age: masonry or brick walls, a chimney, and trim at the corner and under the eaves."""
+    img, cx, yb = canvas(34, 48)
+    shadow(img, cx + hw * 0.5, yb - hw * 0.45, hw * 1.1, hw * 0.5)
+    cuboid(img, cx, yb, hw, hw, h, walls, seed)
+    if band is not None:
+        for side in ("left", "right"):
+            wall_rect(img, cx, yb, side, 0, hw, h - 1, h, band[3 if side == "left" else 1])
+            wall_rect(img, cx, yb, side, 0, 1, 0, h, band[3 if side == "left" else 1])
+    d0 = hw // 2 - 1
+    wall_rect(img, cx, yb, "left", d0, d0 + 3, 0, min(h - 1, 6), WOOD[0])
+    wall_rect(img, cx, yb, "left", d0 + 1, d0 + 2, 0, min(h - 2, 5), INK)
+    for i in range(windows):
+        d0 = 2 + i * (hw // 2)
+        wall_rect(img, cx, yb, "right", d0, d0 + 2, h - 5, h - 2, GLASS)
+        wall_rect(img, cx, yb, "right", d0, d0 + 1, h - 3, h - 2, LAMP)
+    pyramid(img, cx, yb, hw, hw, h, rh, 2 if rh > 6 else 1, roof, seed)
+    stack(img, cx, yb, hw * 0.75, hw * 0.33, h + rh * 0.4, tall)
+    return finish(img)
+
+
+def tall_home(walls, band, roof, seed):
+    """A two-storey home with a band between the floors, for the townhouse of the middle ages."""
+    img, cx, yb = canvas(34, 52)
+    hw, h = 12, 16
+    shadow(img, cx + hw * 0.5, yb - hw * 0.45, hw * 1.1, hw * 0.5)
+    cuboid(img, cx, yb, hw, hw, h, walls, seed)
+    for side in ("left", "right"):
+        tone = band[3 if side == "left" else 1]
+        wall_rect(img, cx, yb, side, 0, hw, 8, 9, tone)
+        wall_rect(img, cx, yb, side, 0, hw, h - 1, h, tone)
+        for d in (0, hw // 2, hw - 1):
+            wall_rect(img, cx, yb, side, d, d + 1, 0, h, tone)
+    wall_rect(img, cx, yb, "left", 3, 6, 0, 6, WOOD[0])
+    wall_rect(img, cx, yb, "left", 4, 5, 0, 5, INK)
+    for z in (3, 11):
+        for d in (2, 8):
+            wall_rect(img, cx, yb, "right", d, d + 2, z, z + 3, GLASS)
+            wall_rect(img, cx, yb, "right", d, d + 1, z + 2, z + 3, LAMP)
+    for d in (2, 8):
+        wall_rect(img, cx, yb, "left", d, d + 2, 11, 14, GLASS)
+    pyramid(img, cx, yb, hw, hw, h, 10, 2, roof, seed)
+    stack(img, cx, yb, 9, 4, h + 5, 6)
+    return finish(img)
+
+
+def block(hw, h, walls, seed, floors):
+    """A flat-roofed block of the last ages: rows of lit windows under a pale parapet."""
+    img, cx, yb = canvas(34, 58)
+    shadow(img, cx + hw * 0.5, yb - hw * 0.45, hw * 1.1, hw * 0.5)
+    cuboid(img, cx, yb, hw, hw, h, walls, seed, top=STONE)
+    for side in ("left", "right"):
+        wall_rect(img, cx, yb, side, 0, hw, h - 1, h, CONCRETE[4 if side == "left" else 2])
+    for f in range(floors):
+        z = 3 + f * 5
+        for d in (1, 5, 9):
+            wall_rect(img, cx, yb, "right", d, d + 2, z, z + 3, GLASS)
+            wall_rect(img, cx, yb, "right", d, d + 1, z + 2, z + 3, LAMP)
+            if f > 0 or d != 5:
+                wall_rect(img, cx, yb, "left", d, d + 2, z, z + 3, GLASS)
+                if (d + f) % 2 == 0:
+                    wall_rect(img, cx, yb, "left", d + 1, d + 2, z + 2, z + 3, LAMP)
+    wall_rect(img, cx, yb, "left", 5, 7, 0, 6, WOOD[0])
+    wall_rect(img, cx, yb, "left", 5, 6, 0, 5, INK)
+    # A water tank on the roof.
+    tx, ty = P(cx, yb, hw * 0.6, hw * 0.4, h)
+    tx, ty = int(round(tx)), int(round(ty))
+    for dx in (0, 1, 2):
+        vline(img, tx + dx, ty - 3, ty, STEEL[3 if dx == 0 else 1])
+    return finish(img)
+
+
+def hall_age(walls, posts, roof, rh, seed, battlements=False, clock=False):
+    """The town hall of a later age: a stone keep with battlements, or a brick hall with a clock under a copper roof."""
+    img, cx, yb = canvas(72, 86)
+    shadow(img, cx + 12, yb - 13, 31, 14)
+    cuboid(img, cx, yb, 30, 30, 3, ROCK, 11, top=STONE)
+    wy = yb - 7
+    h = 15
+    cuboid(img, cx, wy, 23, 23, h, walls, seed, top=STONE if battlements else None)
+    for side in ("left", "right"):
+        for d in range(1, 23, 5):
+            wall_rect(img, cx, wy, side, d, d + 2, 0, h - 1, posts[4] if side == "left" else posts[2])
+        for d in range(4, 22, 5):
+            wall_rect(img, cx, wy, side, d, d + 2, 5, 10, GLASS)
+            wall_rect(img, cx, wy, side, d, d + 1, 8, 10, LAMP)
+    if battlements:
+        for side in ("left", "right"):
+            for d in range(0, 23, 4):
+                wall_rect(img, cx, wy, side, d, d + 2, h, h + 2, walls[4] if side == "left" else walls[2])
+    wall_rect(img, cx, wy, "left", 9, 14, 0, 9, WOOD[1])
+    wall_rect(img, cx, wy, "left", 10, 13, 0, 8, INK)
+    if clock:
+        wall_rect(img, cx, wy, "left", 10, 13, 10, 13, "#f4f4f4")
+        wall_rect(img, cx, wy, "left", 11, 12, 11, 12, INK)
+    ax, ay = pyramid(img, cx, wy, 23, 23, h, rh, -4 if battlements else 3, roof, seed + 1)
+    ax, ay = int(round(ax)), int(round(ay))
+    vline(img, ax, ay - 11, ay, WOOD[1])
+    for i, w in enumerate((6, 6, 5, 3)):
+        hline(img, ax + 1, ax + w, ay - 11 + i, "#e43b44" if i < 3 else "#b13e53")
+    put(img, ax + 2, ay - 10, LAMP)
+    put(img, ax, ay - 12, LAMP)
+    return finish(img)
+
+
+def shop_age(walls, roof, stripe, pale, seed):
+    """The shop of a later age: the same counter and awning in other walls, roof and colours."""
+    img, cx, yb = canvas(34, 42)
+    shadow(img, cx + 5, yb - 5, 12, 5)
+    cuboid(img, cx, yb, 10, 10, 9, walls, seed)
+    wall_rect(img, cx, yb, "left", 2, 9, 2, 5, GLASS)
+    wall_rect(img, cx, yb, "left", 2, 9, 1, 2, WOOD[2])
+    wall_rect(img, cx, yb, "left", 4, 5, 3, 5, LAMP)
+    for d in range(1, 10):
+        wall_rect(img, cx, yb, "left", d, d + 1, 5, 7, stripe if d % 2 else pale)
+    wall_rect(img, cx, yb, "right", 3, 6, 0, 6, WOOD[0])
+    wall_rect(img, cx, yb, "right", 4, 5, 0, 5, INK)
+    wall_rect(img, cx, yb, "right", 7, 9, 3, 6, GLASS)
+    pyramid(img, cx, yb, 10, 10, 9, 5, 2, roof, seed + 1)
+    return finish(img)
+
+
+def works_age(walls, roof, pipe, tall, seed, smoke=False):
+    """The workshop of a later age: a longer shed, a lit door and a chimney that grows with the age."""
+    img, cx, yb = canvas(34, 56)
+    shadow(img, cx + 6, yb - 6, 14, 6)
+    cuboid(img, cx, yb, 12, 12, 9, walls, seed)
+    wall_rect(img, cx, yb, "left", 4, 9, 0, 6, WOOD[0])
+    wall_rect(img, cx, yb, "left", 5, 8, 0, 5, "#ef7d57")
+    wall_rect(img, cx, yb, "left", 6, 7, 0, 3, LAMP)
+    for d in (2, 5, 8):
+        wall_rect(img, cx, yb, "right", d, d + 2, 4, 7, GLASS)
+    pyramid(img, cx, yb, 12, 12, 9, 5, 1, roof, seed + 1)
+    stack(img, cx, yb, 9, 3, 9 + 2, tall, pipe, smoke)
+    stack(img, cx, yb, 9, 3, 9 + 2, tall, pipe)
+    return finish(img)
+
+
+def mini_block(hw, h, walls, seed):
+    img, cx, yb = canvas(20, 26)
+    cuboid(img, cx, yb, hw, hw, h, walls, seed, top=STONE)
+    return finish(img)
+
+
 def site(hw, post, size=(34, 30)):
     img, cx, yb = canvas(*size)
     cuboid(img, cx, yb, hw, hw, 2, ROCK, 3, top=SOIL)
@@ -992,6 +1156,28 @@ def build():
     s["house"] = home(12, 10, 9, 2, PLASTER, SHINGLE, 3, windows=2, timber=True)
     s["townhouse"] = townhouse()
     s["o_townhouse"] = mini_home(6, 8, 4, BRICK, SLATE, 4)
+    # The two later looks. The game picks one by the age a building was raised in (D.LOOK in crown/data.lua).
+    s["hut2"] = home_age(8, 5, 9, ROCK, REED, 61, windows=0, tall=3)
+    s["cottage2"] = home_age(10, 7, 10, ROCK, SHINGLE, 62)
+    s["house2"] = home_age(12, 11, 10, BRICK, TILE, 63, windows=2, band=PLASTER)
+    s["townhouse2"] = tall_home(PLASTER, WOOD, TILE, 64)
+    s["hall2"] = hall_age(ROCK, ROCK, SLATE, 11, 65, battlements=True)
+    s["shop2"] = shop_age(ROCK, SHINGLE, "#38b764", "#f6e7c1", 66)
+    s["works2"] = works_age(ROCK, SLATE, BRICK, 10, 67)
+    s["hut3"] = home_age(8, 6, 5, SOOT, SLATE, 71)
+    s["cottage3"] = home_age(10, 9, 5, BRICK, SLATE, 72, windows=2, band=ROCK)
+    s["house3"] = block(12, 13, CONCRETE, 73, 2)
+    s["townhouse3"] = block(12, 23, SOOT, 74, 4)
+    s["hall3"] = hall_age(BRICK, PLASTER, COPPER, 16, 75, clock=True)
+    s["shop3"] = shop_age(BRICK, SLATE, "#41a6f6", "#f4f4f4", 76)
+    s["works3"] = works_age(SOOT, STEEL, BRICK, 17, 77, smoke=True)
+    s["o_hut2"], s["o_cottage2"] = mini_home(4, 2, 5, ROCK, REED, 61), mini_home(5, 3, 5, ROCK, SHINGLE, 62)
+    s["o_house2"], s["o_townhouse2"] = mini_home(6, 5, 5, BRICK, TILE, 63), mini_home(6, 8, 5, PLASTER, TILE, 64)
+    s["o_hall2"], s["o_hall3"] = mini_big(ROCK, SLATE, True, 65), mini_big(BRICK, COPPER, True, 75)
+    s["o_shop2"], s["o_shop3"] = mini_home(5, 4, 3, ROCK, SHINGLE, 66), mini_home(5, 4, 3, BRICK, SLATE, 76)
+    s["o_works2"], s["o_works3"] = mini_home(6, 4, 3, ROCK, SLATE, 67), mini_home(6, 5, 2, SOOT, STEEL, 77)
+    s["o_hut3"], s["o_cottage3"] = mini_home(4, 3, 3, SOOT, SLATE, 71), mini_home(5, 4, 3, BRICK, SLATE, 72)
+    s["o_house3"], s["o_townhouse3"] = mini_block(6, 6, CONCRETE, 73), mini_block(6, 11, SOOT, 74)
     s["site"] = site(10, 9)
     s["well"], s["granary"], s["hall"] = well(), granary(), hall()
     s["camp"], s["quarry"], s["mine"], s["works"], s["shop"], s["store"] = camp(), quarry(), mine(), workshop(), shop(), storehouse()
@@ -1067,7 +1253,9 @@ def scene(sprites, prefix, tw, n=12):
               (0, 7): "tree2", (1, 8): "tree1", (8, 1): "boulder", (7, 1): "granary", (5, 1): "hall", (0, 5): "tree2",
               (7, 8): "camp", (8, 8): "quarry", (8, 7): "mine", (8, 6): "works", (7, 6): "shop", (4, 1): "store",
               (10, 1): "school", (10, 4): "barracks", (10, 7): "exchange", (10, 10): "port", (6, 10): "healer", (4, 10): "monument",
-              (2, 10): "tree1", (2, 5): "watch", (6, 4): "townhouse"}
+              (2, 10): "tree1", (2, 5): "watch", (6, 4): "townhouse",
+              (11, 2): "hut2", (11, 3): "cottage2", (11, 5): "house2", (11, 6): "townhouse2", (9, 2): "shop2", (9, 3): "works2",
+              (11, 8): "hut3", (11, 9): "cottage3", (9, 9): "house3", (8, 10): "townhouse3", (9, 6): "shop3", (11, 11): "works3"}
     for d in range(2 * n - 1):
         for x in range(max(0, d - n + 1), min(d, n - 1) + 1):
             y = d - x

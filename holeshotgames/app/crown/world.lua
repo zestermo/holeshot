@@ -184,7 +184,8 @@ end
 -- ticks > 0 starts the building as a site (level 0) that finishes after that many ticks.
 function W:add(kind, x, y, ticks)
   local def = assert(D.BUILD[kind], "Unknown building " .. tostring(kind))
-  local b = { kind = kind, x = x, y = y, w = def.w, h = def.h, level = ticks > 0 and 0 or 1, pop = 0, build = ticks }
+  local b = { kind = kind, x = x, y = y, w = def.w, h = def.h, level = ticks > 0 and 0 or 1, pop = 0, build = ticks,
+    look = self.look or 1 }
   if kind == "farm" then b.fert = self:fertility(idx(x, y)) end
   self:attach(b)
   return b
@@ -411,7 +412,7 @@ end
 function W:pack()
   local list = {}
   for k, b in ipairs(self.list) do
-    list[k] = { kind = b.kind, x = b.x, y = b.y, level = b.level, pop = b.pop, build = b.build }
+    list[k] = { kind = b.kind, x = b.x, y = b.y, level = b.level, pop = b.pop, build = b.build, look = b.look }
   end
   return { seed = self.seed, terrain = layer(self.terrain), road = layer(self.road), zone = layer(self.zone), list = list }
 end
@@ -433,7 +434,8 @@ function W.unpack(data)
   for _, r in ipairs(data.list) do
     local def = assert(D.BUILD[r.kind], "Crown save has an unknown building")
     assert(inside(r.x, r.y) and inside(r.x + def.w - 1, r.y + def.h - 1), "Crown save has a building off the map")
-    local b = { kind = r.kind, x = r.x, y = r.y, w = def.w, h = def.h, level = r.level, pop = r.pop, build = r.build }
+    local b = { kind = r.kind, x = r.x, y = r.y, w = def.w, h = def.h, level = r.level, pop = r.pop, build = r.build,
+      look = (r.look == 2 or r.look == 3) and r.look or 1 }
     if b.kind == "farm" then b.fert = self:fertility(idx(b.x, b.y)) end
     self:attach(b)
     if b.kind == "hall" then self.hall = b end

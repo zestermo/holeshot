@@ -104,12 +104,18 @@ end
 
 local function ledgerAction(game, m, a)
   local c = game.city
-  if a == "left" or a == "right" then
-    local tax = math.max(0, math.min(D.TAX_MAX, c.tax + (a == "left" and -1 or 1)))
-    if tax == c.tax then
+  local first = (m.page or 1) == 1
+  if first and (a == "up" or a == "down") then
+    -- Which of the three rates left and right change.
+    m.rate = ((m.rate or 1) + (a == "up" and -2 or 0)) % #D.TAXES + 1
+    sfx.play("card")
+  elseif first and (a == "left" or a == "right") then
+    local key = D.TAXES[m.rate or 1].key
+    local tax = math.max(0, math.min(D.TAX_MAX, c[key] + (a == "left" and -1 or 1)))
+    if tax == c[key] then
       sfx.play("error")
     else
-      c.tax = tax
+      c[key] = tax
       sim.survey(game.world, c)
       sfx.play("move")
     end
@@ -271,15 +277,16 @@ local function ledgerDraw(game, m)
   local function row(label, value, bad)
     retro.text(label, x + 14, ly, { c = paper.faded })
     retro.text(value, x + w - 14, ly, { c = bad and paper.bad or paper.ink, align = "right" })
-    ly = ly + 11
+    ly = ly + 10
   end
+  local parts = { sim.taxParts(c) }
   local turn = D.TURN_TICKS
   row("People", s.pop .. " of " .. s.cap .. " beds")
   row("At work", s.employed .. " of " .. s.workforce .. " (" .. s.jobs .. " jobs)", s.employed < s.workforce)
   row("Food stored", floor(c.food) .. " of " .. s.storage)
   local net = (s.grown - s.need) * turn
   row("Food a turn", "+" .. round(s.grown * turn) .. " -" .. round(s.need * turn) .. " = " .. signed(net), net < 0)
-  row("Taxes a turn", "+" .. round((s.taxes > 0 and s.taxes or s.employed * D.TAX_PER_WORKER * c.tax * (1 + c.bonus.tax)) * turn) .. " gold")
+  row("Taxes a turn", "+" .. round((s.taxes > 0 and s.taxes or (parts[1] + parts[2] + parts[3]) * (1 + c.bonus.tax)) * turn) .. " gold")
   row("Upkeep a turn", "-" .. round(s.upkeep) .. " gold")
   ly = ly + 4
   paper.line(x + 12, ly - 3, w - 24)
@@ -294,10 +301,23 @@ local function ledgerDraw(game, m)
   ly = ly + 4
   paper.line(x + 12, ly - 3, w - 24)
   local nudge = math.sin(love.timer.getTime() * 5) * 1.5
-  retro.text("Tax rate", x + 14, ly + 3, { c = paper.faded })
-  retro.text("<", x + w - 70 - nudge, ly + 3, { c = c.tax > 0 and paper.wax or paper.faded })
-  retro.text(c.tax .. "%", x + w - 40, ly + 3, { c = paper.ink, align = "center" })
-  retro.text(">", x + w - 17 + nudge, ly + 3, { c = c.tax < D.TAX_MAX and paper.wax or paper.faded })
+  -- The three tax rates side by side: up and down pick one, left and right change it, and the line under says
+  -- what it brings in and what it costs.
+  local pick = m.rate or 1
+  for k, tx in ipairs(D.TAXES) do
+    local lx, rate, on = x + 14 + (k - 1) * 76, c[tx.key], k == pick
+    retro.text(tx.name, lx, ly + 1, { c = on and paper.wax or paper.faded })
+    if on then
+      retro.text("<", lx + 33 - nudge, ly + 1, { c = rate > 0 and paper.wax or paper.faded })
+      retro.text(">", lx + 62 + nudge, ly + 1, { c = rate < D.TAX_MAX and paper.wax or paper.faded })
+    end
+    retro.text(rate .. "%", lx + 50, ly + 1, { c = paper.ink, align = "center" })
+  end
+  local gold = "+" .. round(parts[pick] * (1 + c.bonus.tax) * turn) .. " gold a turn"
+  local line = pick == 1 and ("Homes: " .. gold .. ", mood " .. percent(s.taxScore))
+    or pick == 2 and ("Shops: " .. gold .. ", sell " .. percent(sim.keen(c.taxShop)))
+    or ("Works: " .. gold .. ", make " .. percent(sim.keen(c.taxWorks)))
+  retro.text(line, x + 14, ly + 13, { c = paper.note or paper.faded })
   hud.hints({ { "A", "Life" }, { "B", "Back" } }, x + w - 12, y + h - 14, "right", paper.ink)
   paper.close()
 end

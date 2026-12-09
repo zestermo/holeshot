@@ -103,8 +103,11 @@ end
 
 function V.spriteFor(b)
   if b.level == 0 then return "site" end
-  if b.kind == "house" then return D.HOUSE[b.level].sprite end
-  return b.kind
+  local name = b.kind == "house" and D.HOUSE[b.level].sprite or b.kind
+  -- The hall is always kept in the look of the age; the rest wear the age they were raised in.
+  local look = b.kind == "hall" and V.look or b.look or 1
+  if look > 1 and quads[name .. look] then return name .. look end
+  return name
 end
 
 local function rebuild(w, c)

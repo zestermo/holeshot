@@ -52,7 +52,7 @@ end
 
 function S.new()
   return {
-    gold = D.START_GOLD, food = D.START_FOOD, happy = 0.6, tax = D.TAX_START, turn = 1, tick = 0, phase = "plan", popAcc = 0, market = 1,
+    gold = D.START_GOLD, food = D.START_FOOD, happy = 0.6, tax = D.TAX_START, taxShop = D.TAX_START, taxWorks = D.TAX_START, turn = 1, tick = 0, phase = "plan", popAcc = 0, market = 1,
     stock = goods(),
     stat = newStat(), log = newLog(D.START_GOLD, 0),
     bonus = Tech.NONE,   -- what the nation's discoveries change; the game keeps it current, it is not saved
@@ -60,7 +60,7 @@ function S.new()
 end
 
 function S.pack(c)
-  return { gold = c.gold, food = c.food, happy = c.happy, tax = c.tax, turn = c.turn, tick = c.tick, phase = c.phase, popAcc = c.popAcc, market = c.market,
+  return { gold = c.gold, food = c.food, happy = c.happy, tax = c.tax, taxShop = c.taxShop, taxWorks = c.taxWorks, turn = c.turn, tick = c.tick, phase = c.phase, popAcc = c.popAcc, market = c.market,
     log = c.log, stock = c.stock }
 end
 
@@ -70,6 +70,9 @@ function S.unpack(data)
     assert(type(data[k]) == "number", "Crown save is missing " .. k)
     c[k] = data[k]
   end
+  -- A save from before there were three rates has the one.
+  c.taxShop = type(data.taxShop) == "number" and data.taxShop or c.tax
+  c.taxWorks = type(data.taxWorks) == "number" and data.taxWorks or c.tax
   assert(data.phase == "plan" or data.phase == "dev", "Crown save has an unknown phase")
   c.phase = data.phase
   if type(data.market) == "number" then c.market = max(1, min(2, data.market)) end
@@ -90,6 +93,22 @@ end
 function S.year(turn)
   local y = D.START_YEAR + (turn - 1) * D.YEARS_PER_TURN
   return math.abs(y) .. (y < 0 and "BC" or "AD")
+end
+
+-- Tax for one tick from homes, shops and works, before thieves and whatever lifts or cuts all taxes.
+function S.taxParts(c)
+  local s = c.stat
+  local count, B = s.count, D.BUILD
+  local shop = count.shop * B.shop.jobs * s.labor
+  local works = (count.camp * B.camp.jobs + count.quarry * B.quarry.jobs + count.mine * B.mine.jobs + count.works * B.works.jobs) * s.labor
+  local home = max(0, s.employed - shop - works)
+  local k = D.TAX_PER_WORKER
+  return home * c.tax * k, shop * c.taxShop * k, works * c.taxWorks * k
+end
+
+-- How keen shopkeepers or works are under a tax rate: 1 at the starting rate, more below it and less above.
+function S.keen(rate)
+  return 1 + D.TAX_DRAG * (D.TAX_START - rate) / D.TAX_START
 end
 
 -- Who works where. The fields are staffed first, as far as it takes to feed the town with a margin; then every other
@@ -331,7 +350,7 @@ local function develop(w, c, rng)
   local raised = false
   if not foodShort and s.spare >= 2 then
     local pend = s.pending
-    if s.count.shop + pend.shop < floor(s.pop / D.SHOP_PEOPLE) then
+    if s.count.shop + pend.shop < floor(s.pop / D.SHOP_PEOPLE * S.keen(c.taxShop)) then
       local i = pickPlot(w, rng, D.COM, D.COM_REACH)
       if i then
         local x, y = W.xy(i)
@@ -395,6 +414,7 @@ function S.tick(w, c, rng, done)
       b.build = max(0, b.build - 1 - c.bonus.build)
       if b.build == 0 then
         b.level = b.level + 1
+        if b.level > 1 then b.look = w.look or 1 end   -- a home that grows is rebuilt in the look of the age
         w.gfx = true
         if D.BUILD[b.kind].radius then w.cov = true end
         if done then done[#done + 1] = b end
@@ -422,7 +442,7 @@ function S.tick(w, c, rng, done)
   -- Goods. Everything is worked out from what was in the stores when the tick began, so the order the works are
   -- counted in can never make something from nothing.
   local stock, made, used, count, labor = c.stock, s.made, s.used, s.count, s.labor
-  local craft = labor * (1 + c.bonus.craft)
+  local craft = labor * (1 + c.bonus.craft) * S.keen(c.taxWorks)
   made.timber = count.camp * D.BUILD.camp.rate * craft
   made.stone = count.quarry * D.BUILD.quarry.rate * craft
   made.ore = count.mine * D.BUILD.mine.rate * craft
@@ -444,7 +464,7 @@ function S.tick(w, c, rng, done)
     end
   end
   local demand = s.pop * D.WARES_NEED
-  local bought = min(demand, count.shop * D.BUILD.shop.sells * labor, stock.wares - used.wares)
+  local bought = min(demand, count.shop * D.BUILD.shop.sells * labor * S.keen(c.taxShop), stock.wares - used.wares)
   used.wares = used.wares + bought
   local over = 0
   for _, g in ipairs(GOODS) do
@@ -459,7 +479,8 @@ function S.tick(w, c, rng, done)
   s.short = want > 0 and wrought < want * 0.5
 
   -- Gold: wage taxes, shop sales and sold surplus in, upkeep out. The treasury never goes below zero.
-  local due = s.employed * D.TAX_PER_WORKER * c.tax * (1 + bonus.tax) * (1 + D.VALUE_TAX * (s.value - 0.5))
+  local fromHomes, fromShops, fromWorks = S.taxParts(c)
+  local due = (fromHomes + fromShops + fromWorks) * (1 + bonus.tax) * (1 + D.VALUE_TAX * (s.value - 0.5))
   local taxes = due * (1 - D.THEFT * (1 - s.safety))   -- thieves take their share where no one keeps watch
   s.taxes, s.theft = taxes, due - taxes
   local upkeep = s.upkeep / D.TURN_TICKS
@@ -519,6 +540,11 @@ end
 
 -- Closes the turn: returns the report for the player and leaves the town in the next turn's planning phase.
 function S.finishTurn(w, c)
+  -- The town renews itself: each turn some of what stands from an older age is rebuilt in the look of this one.
+  local look = w.look or 1
+  for _, b in ipairs(w.list) do
+    if (b.look or 1) < look and (b.x * 7 + b.y * 13 + c.turn) % 6 == 0 then b.look, w.gfx = look, true end
+  end
   S.survey(w, c)
   local s, log = c.stat, c.log
   local r = {
