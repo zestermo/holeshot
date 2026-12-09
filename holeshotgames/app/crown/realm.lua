@@ -73,6 +73,7 @@ function R.new(opts)
   local r = {
     atlas = atlas, seed = opts.seed, size = opts.size, geo = opts.geo, level = opts.level, rng = rng, turn = 1,
     nations = {}, dip = {}, orders = {}, inbox = {}, news = {}, loot = 0, tech = Tech.new(), goals = {}, lastEvent = 0,
+    policy = {}, deals = {},   -- policy[id] = the turn it was put in force; deals[good] = "buy" or "sell"
   }
   local pool = {}
   for k = 1, #D.NATIONS do
@@ -126,7 +127,7 @@ function R.pack(r)
   return {
     seed = r.seed, size = r.size, geo = r.geo, level = r.level, home = r.home, turn = r.turn, loot = r.loot, acted = r.acted,
     lands = lands, nations = nations, dip = dip, orders = r.orders, inbox = r.inbox, rng = r.rng:getState(),
-    tech = Tech.pack(r.tech), goals = goals, lastEvent = r.lastEvent, event = r.event,
+    tech = Tech.pack(r.tech), goals = goals, lastEvent = r.lastEvent, event = r.event, policy = r.policy, deals = r.deals,
   }
 end
 
@@ -141,8 +142,14 @@ function R.unpack(data)
   local r = {
     atlas = atlas, seed = data.seed, size = data.size, geo = data.geo, level = data.level, rng = rng, turn = data.turn,
     nations = {}, dip = {}, orders = {}, inbox = {}, news = {}, loot = data.loot or 0, tech = Tech.unpack(data.tech),
-    goals = {}, lastEvent = tonumber(data.lastEvent) or 0,
+    goals = {}, lastEvent = tonumber(data.lastEvent) or 0, policy = {}, deals = {},
   }
+  for id, turn in pairs(type(data.policy) == "table" and data.policy or {}) do
+    if byId(D.POLICIES, id) and type(turn) == "number" then r.policy[id] = turn end
+  end
+  for g, mode in pairs(type(data.deals) == "table" and data.deals or {}) do
+    if D.DEAL[g] and (mode == "buy" or mode == "sell") then r.deals[g] = mode end
+  end
   for _, id in ipairs(type(data.goals) == "table" and data.goals or {}) do
     if type(id) == "string" then r.goals[id] = true end
   end
@@ -249,7 +256,92 @@ end
 
 -- Everything the player's discoveries change, as one table of shares and counts (see crown.tech).
 function R.bonus(r)
-  return Tech.bonus(r.tech)
+  local b = Tech.bonus(r.tech)
+  for _, p in ipairs(D.POLICIES) do
+    if r.policy[p.id] then
+      for k, v in pairs(p.fx) do b[k] = b[k] + v end
+    end
+  end
+  return b
+end
+
+-- Gold a turn the policies in force cost.
+function R.policyCost(r)
+  local cost = 0
+  for _, p in ipairs(D.POLICIES) do
+    if r.policy[p.id] then cost = cost + p.cost end
+  end
+  return cost
+end
+
+-- Puts a policy in force, paying its first turn now, or ends it. Returns true, or false and why not.
+function R.setPolicy(r, city, id, on)
+  local p = assert(byId(D.POLICIES, id), "Unknown policy")
+  if not on then
+    r.policy[id] = nil
+    return true
+  end
+  if city.gold < p.cost then return false, "The treasury does not hold " .. p.cost .. " gold." end
+  city.gold = city.gold - p.cost
+  r.policy[id] = r.turn
+  return true
+end
+
+-- Loads the traders of so many open routes carry in a turn.
+function R.carts(r, partners, bonus)
+  return floor(partners * D.DEAL_CARTS * (1 + (bonus or R.bonus(r)).carry))
+end
+
+-- How much of a good the capital holds, and how much it has room for.
+function R.held(city, g)
+  if g == "food" then return city.food, city.stat.storage end
+  return city.stock[g], city.stat.hold
+end
+
+-- The deals are carried out: traders first bring what is bought, then take what is sold, as far as their loads go.
+function R.haul(r, city, partners, bonus, ledger)
+  if not next(r.deals) then return end
+  local carts = R.carts(r, partners, bonus)
+  if carts < 1 then
+    say(r, "No trader came for your deals: no trade route is open.", "wine", true)
+    return
+  end
+  for pass = 1, 2 do
+    local buy = pass == 1
+    local parts, gold = {}, 0
+    for _, g in ipairs(D.DEAL_GOODS) do
+      if r.deals[g] == (buy and "buy" or "sell") and carts > 0 then
+        local deal = D.DEAL[g]
+        local have, room = R.held(city, g)
+        local n
+        if buy then
+          n = min(carts * deal.load, room * D.DEAL_LOW - have, (city.gold - gold) / (deal.price * D.DEAL_MARKUP))
+        else
+          n = min(carts * deal.load, have - room * D.DEAL_HIGH)
+        end
+        n = floor(n)
+        if n >= 1 then
+          carts = carts - ceil(n / deal.load)
+          gold = gold + n * deal.price * (buy and D.DEAL_MARKUP or 1)
+          if g == "food" then
+            city.food = city.food + (buy and n or -n)
+          else
+            city.stock[g] = city.stock[g] + (buy and n or -n)
+          end
+          parts[#parts + 1] = n .. " " .. deal.name:lower()
+        end
+      end
+    end
+    if #parts > 0 then
+      if buy then
+        city.gold, ledger.bought = city.gold - gold, gold
+        say(r, "Traders brought " .. table.concat(parts, ", ") .. " for " .. floor(gold + 0.5) .. " gold.", "night", true)
+      else
+        city.gold, ledger.sold = city.gold + gold, gold
+        say(r, "Traders took " .. table.concat(parts, ", ") .. " for " .. floor(gold + 0.5) .. " gold.", "night", true)
+      end
+    end
+  end
 end
 
 -- How good a nation's arms are. A land no nation holds fights with what its nearest neighbours had long ago.
@@ -913,7 +1005,7 @@ end
 function R.close(r, city)
   local terr = r.atlas.terr
   local level = byId(D.LEVELS, r.level)
-  local ledger = { tribute = 0, trade = 0, army = 0, loot = r.loot, deserted = 0, study = 0 }
+  local ledger = { tribute = 0, trade = 0, army = 0, loot = r.loot, deserted = 0, study = 0, policy = 0, bought = 0, sold = 0 }
   local bonus = R.bonus(r)
   for _, o in ipairs(r.orders) do
     local to = terr[o.to]
@@ -1011,11 +1103,24 @@ function R.close(r, city)
     ledger.army = purse
   end
   city.gold = max(0, purse - ledger.army)
+  -- Policies are paid for, but not one put in force (and paid) this very turn. One the treasury cannot keep is ended.
+  for _, p in ipairs(D.POLICIES) do
+    local since = r.policy[p.id]
+    if since and since ~= r.turn and p.cost > 0 then
+      if city.gold >= p.cost then
+        city.gold, ledger.policy = city.gold - p.cost, ledger.policy + p.cost
+      else
+        r.policy[p.id] = nil
+        say(r, "The treasury cannot pay for " .. p.name .. ": it is ended.", "wine", true)
+      end
+    end
+  end
+  R.haul(r, city, partners, bonus, ledger)
   city.market = 1 + min(4, partners) * D.TRADE_FOOD
 
   -- A turn of study.
   local tech = r.tech
-  local gain, learned, opened = Tech.study(tech, city.people or city.stat.pop, #R.lands(r, ME), city.study)
+  local gain, learned, opened = Tech.study(tech, city.people or city.stat.pop, #R.lands(r, ME), city.study, R.bonus(r))
   ledger.study = gain
   for _, name in ipairs(learned) do say(r, "Your scholars have mastered " .. name .. ".", "lime", true) end
   if opened then
@@ -1047,7 +1152,8 @@ function R.forecast(r, city)
   local bonus = R.bonus(r)
   return {
     tribute = R.baseIncome(r, ME), trade = min(trade * (1 + bonus.trade), R.tradeCap(city)), army = R.armyOf(r, ME) * D.ARMY_PAY * (1 - bonus.pay),
-    partners = partners, study = Tech.rate(r.tech, city.people or city.stat.pop, #R.lands(r, ME), city.study),
+    partners = partners, study = Tech.rate(r.tech, city.people or city.stat.pop, #R.lands(r, ME), city.study, bonus),
+    policy = R.policyCost(r), carts = R.carts(r, partners, bonus),
   }
 end
 

@@ -289,7 +289,7 @@ function W:value(i)
   if r.school[i] > 0 then v = v + V.school end
   if r.guard[i] > 0 then v = v + V.guard end
   if r.pride[i] > 0 then v = v + V.monument end
-  if r.smoke[i] > 0 then v = v - V.smoke end
+  if r.smoke[i] > 0 then v = v - V.smoke * (self.smoke or 1) end
   return math.max(0, math.min(1, v))
 end
 

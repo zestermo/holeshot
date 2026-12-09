@@ -175,6 +175,7 @@ function G:refreshTowns()
       end
     end
     t.city.bonus = b
+    t.world.smoke = 1 + b.smoke   -- how much smoke takes off land value here
     t.city.governed = t.governor ~= "off"
     t.city.market = self.capital.market
   end

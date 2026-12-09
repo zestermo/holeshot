@@ -98,7 +98,7 @@ local function staff(c)
   local s = c.stat
   local wf = s.workforce
   local potential = D.FARM_RATE * (1 + c.bonus.farm) * s.fert
-  local need = s.pop * D.FOOD_NEED * D.STAFF_MARGIN
+  local need = s.pop * D.FOOD_NEED * (1 + c.bonus.eat) * D.STAFF_MARGIN
   local share = potential > 0 and min(1, need / potential) or 1
   local fields = min(wf, s.farmJobs * share)
   local others = min(wf - fields, s.otherJobs)
@@ -122,9 +122,9 @@ local function serve(c)
   if pop > 0 then water = s.covered / pop elseif s.homes > 0 then water = s.coveredHomes / s.homes end
   local guards = D.BUILD.hall.guards + power("watch") * D.BUILD.watch.guards + power("barracks") * D.BUILD.barracks.guards
   s.tended = pop > 0 and min(1, min(s.nearCare, power("healer") * D.BUILD.healer.serves) / pop) or 0
-  s.taught = pop > 0 and min(1, min(s.nearSchool, power("school") * D.BUILD.school.serves) / pop) or 0
+  s.taught = pop > 0 and min(1, min(s.nearSchool, power("school") * D.BUILD.school.serves * (1 + c.bonus.learn)) / pop) or 0
   s.guarded = pop > 0 and min(1, min(s.nearGuard, guards) / pop) or 1
-  s.health = max(0, D.HEALTH_BASE + D.HEALTH_WATER * water + D.HEALTH_CARE * s.tended - D.HEALTH_SMOKE * s.smoked)
+  s.health = max(0, D.HEALTH_BASE + D.HEALTH_WATER * water + D.HEALTH_CARE * s.tended - D.HEALTH_SMOKE * (1 + c.bonus.smoke) * s.smoked)
   s.learning = s.taught
   s.safety = D.SAFE_BASE + (1 - D.SAFE_BASE) * s.guarded
   s.muster = floor(power("barracks") * D.BUILD.barracks.muster + 0.01)
@@ -392,7 +392,7 @@ function S.tick(w, c, rng, done)
   local log = c.log
   for _, b in ipairs(w.list) do
     if b.build > 0 then
-      b.build = b.build - 1
+      b.build = max(0, b.build - 1 - c.bonus.build)
       if b.build == 0 then
         b.level = b.level + 1
         w.gfx = true
@@ -408,7 +408,7 @@ function S.tick(w, c, rng, done)
   -- Work, then food: fields grow by how well staffed they are, and people eat before anything is stored.
   local bonus = c.bonus
   local grown = D.FARM_RATE * (1 + bonus.farm) * s.farmLabor * s.fert + s.fish
-  local need = s.pop * D.FOOD_NEED
+  local need = s.pop * D.FOOD_NEED * (1 + c.bonus.eat)
   local have = c.food + grown
   local eaten = min(need, have)
   local fed = need > 0 and eaten / need or 1
@@ -422,10 +422,11 @@ function S.tick(w, c, rng, done)
   -- Goods. Everything is worked out from what was in the stores when the tick began, so the order the works are
   -- counted in can never make something from nothing.
   local stock, made, used, count, labor = c.stock, s.made, s.used, s.count, s.labor
-  made.timber = count.camp * D.BUILD.camp.rate * labor
-  made.stone = count.quarry * D.BUILD.quarry.rate * labor
-  made.ore = count.mine * D.BUILD.mine.rate * labor
-  local want = count.works * D.BUILD.works.rate * labor * (1 + D.LEARN_WORKS * s.learning)
+  local craft = labor * (1 + c.bonus.craft)
+  made.timber = count.camp * D.BUILD.camp.rate * craft
+  made.stone = count.quarry * D.BUILD.quarry.rate * craft
+  made.ore = count.mine * D.BUILD.mine.rate * craft
+  local want = count.works * D.BUILD.works.rate * craft * (1 + D.LEARN_WORKS * s.learning)
   local wrought = min(want, stock.timber, stock.ore)
   made.wares = wrought
   used.timber, used.ore, used.stone = wrought, wrought, 0

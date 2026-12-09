@@ -240,11 +240,70 @@ function M.ledger(game)
       { "Army", Realm.armyOf(r, ME) .. " of " .. Realm.manpower(r, ME, c) },
       { "Lands pay", "+" .. round(f.tribute) },
       { "Trade with " .. f.partners, "+" .. round(f.trade) },
-      { "Army pay", "-" .. round(f.army), f.army > f.tribute + f.trade },
+      { f.policy > 0 and "Army, policies" or "Army pay", "-" .. round(f.army + f.policy), f.army + f.policy > f.tribute + f.trade },
       { "Food sells at", round((c.market or 1) * 100) .. "%" },
     },
     note = "Rivals earn " .. round(level.ai * 100) .. "% of what their lands yield (" .. level.name .. ").",
   }
+end
+
+-- The laws of the nation. A puts one in force, paying its first turn, or ends it.
+function M.policies(game, foot, color)
+  local r = game.realm
+  local items = {}
+  for _, p in ipairs(D.POLICIES) do
+    local on = r.policy[p.id] ~= nil
+    items[#items + 1] = {
+      text = p.name, right = on and "In force" or p.cost > 0 and (p.cost .. " a turn") or "Free", rightColor = on and "lime" or nil,
+      cost = not on and p.cost > 0 and p.cost or nil, note = p.text,
+      run = function(g, m)
+        local ok, why = Realm.setPolicy(g.realm, g.capital, p.id, not on)
+        if not ok then return fail(m, why) end
+        g:refreshTowns()
+        sfx.play(on and "back" or "select")
+        local sel = m.sel
+        g.modal = M.policies(g, p.name .. (on and " is ended." or " is in force."), on and "sun" or "lime")
+        g.modal.sel, g.modal.t = sel, 1
+      end,
+    }
+  end
+  local cost = Realm.policyCost(r)
+  return list("Policies", items, {
+    head = cost > 0 and ("In force: " .. cost .. " gold a turn. A policy is paid for when it starts and as each turn ends.")
+      or "Laws for the whole nation. A policy is paid for when it starts and as each turn ends.",
+    foot = foot, footColor = color, back = function(g) g.modal = M.orders(g) end,
+  })
+end
+
+-- Deals for the traders of every open route: what they buy from the capital's stores and what they bring.
+function M.trade(game, foot, color)
+  local r, c = game.realm, game.capital
+  local f = Realm.forecast(r, c)
+  local items = {}
+  for _, id in ipairs(D.DEAL_GOODS) do
+    local deal, mode = D.DEAL[id], r.deals[id]
+    local have, room = Realm.held(c, id)
+    items[#items + 1] = {
+      text = deal.name .. ": " .. floor(have) .. " of " .. floor(room),
+      right = mode == "buy" and ("Buy under " .. floor(room * D.DEAL_LOW)) or mode == "sell" and ("Sell over " .. floor(room * D.DEAL_HIGH)) or "No deal",
+      rightColor = mode == "buy" and "sun" or mode == "sell" and "lime" or nil,
+      note = "Ten sell for " .. round(deal.price * 10) .. " gold and cost " .. round(deal.price * D.DEAL_MARKUP * 10)
+        .. " to buy. A changes the deal: buy, sell or none.",
+      run = function(g, m)
+        g.realm.deals[id] = mode == nil and "buy" or mode == "buy" and "sell" or nil
+        sfx.play("select")
+        local sel = m.sel
+        g.modal = M.trade(g)
+        g.modal.sel, g.modal.t = sel, 1
+      end,
+    }
+  end
+  local home = r.atlas.terr[r.home].name
+  local head = f.partners > 0
+    and (f.partners .. (f.partners == 1 and " open route carries " or " open routes carry ") .. f.carts .. " loads a turn to and from " .. home
+      .. ". A load is 1 good or 3 food.")
+    or "No nation trades with you yet, so no trader comes. Offer trade when you talk to one."
+  return list("Trade Goods", items, { head = head, foot = foot, footColor = color, back = function(g) g.modal = M.orders(g) end })
 end
 
 function M.queue(game)
@@ -423,7 +482,7 @@ function M.research(game, back, foot, color, sel)
     end
   end
   local era = Tech.ERAS[tech.era]
-  local head = era.name .. " age. Study " .. round(Tech.rate(tech, c.people or c.stat.pop, #Realm.lands(r, ME), c.study)) .. " a turn."
+  local head = era.name .. " age. Study " .. round(Tech.rate(tech, c.people or c.stat.pop, #Realm.lands(r, ME), c.study, Realm.bonus(r))) .. " a turn."
   local nextEra = Tech.ERAS[tech.era + 1]
   if nextEra then
     head = head .. "\nNext: " .. min(Tech.NEED, Tech.known(tech, tech.era)) .. " of " .. Tech.NEED .. " known, "
@@ -625,6 +684,18 @@ function M.orders(game)
   add("Research", nil, "Choose what your scholars study.", function(g)
     sfx.play("select")
     g.modal = M.research(g, function(g2) g2.modal = M.orders(g2) end)
+  end)
+  local laws = 0
+  for _ in pairs(r.policy) do laws = laws + 1 end
+  add("Policies", laws > 0 and (laws .. " in force") or nil, "Laws for the whole nation: rationing, public works, education and more.", function(g)
+    sfx.play("select")
+    g.modal = M.policies(g)
+  end)
+  local deals = 0
+  for _ in pairs(r.deals) do deals = deals + 1 end
+  add("Trade goods", deals > 0 and (deals .. (deals == 1 and " deal" or " deals")) or nil, "Buy and sell food and goods over your trade routes.", function(g)
+    sfx.play("select")
+    g.modal = M.trade(g)
   end)
   add("Diplomacy", nil, "Every other nation and how you stand with it.", function(g)
     sfx.play("select")

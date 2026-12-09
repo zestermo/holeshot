@@ -250,6 +250,34 @@ D.TOWN_COST, D.TOWN_MAX = 150, 6   -- gold to found a town, and how many the pla
 D.CONVOY = 60              -- most food one convoy carries between towns in a turn
 D.CONVOY_GOODS = 20        -- most of one good a convoy carries to a town in a turn
 D.TRADE_PER_HEAD = 0.25    -- all trade together pays no more than this much gold per person in the player's towns
+-- Deals: what traders on an open route buy from and sell to the capital. price is gold for one when sold; buying
+-- costs D.DEAL_MARKUP times that. load is how many fit in one of the D.DEAL_CARTS loads each route carries a turn.
+D.DEAL_GOODS = { "food", "timber", "stone", "ore", "wares" }
+D.DEAL = {
+  food = { name = "Food", price = 0.3, load = 3 },
+  timber = { name = "Timber", price = 0.3, load = 1 },
+  stone = { name = "Stone", price = 0.4, load = 1 },
+  ore = { name = "Ore", price = 0.5, load = 1 },
+  wares = { name = "Wares", price = 1.2, load = 1 },
+}
+D.DEAL_CARTS, D.DEAL_MARKUP = 20, 2
+D.DEAL_LOW, D.DEAL_HIGH = 0.3, 0.6   -- a buying deal fills the stores to this share; a selling deal sells what is over this
+-- Laws for the whole nation. cost is gold a turn, paid when the law is put in force and at each turn's end after;
+-- fx is added to what the nation's discoveries give (see T.NONE in tech.lua).
+D.POLICIES = {
+  { id = "ration", name = "Rationing", cost = 0, fx = { eat = -0.25, happy = -0.06 },
+    text = "People eat a quarter less. Mood falls 6 points." },
+  { id = "traders", name = "Trade priority", cost = 10, fx = { trade = 0.25, carry = 0.5 },
+    text = "Trade pays a quarter more and traders carry half as much again." },
+  { id = "conserve", name = "Conservation", cost = 0, fx = { smoke = -0.5, craft = -0.15 },
+    text = "Smoke harms health and land value half as much. Camps, quarries, mines and workshops make 15% less." },
+  { id = "works", name = "Public works", cost = 15, fx = { build = 1, happy = 0.03 },
+    text = "Everything is built twice as fast. Mood rises 3 points." },
+  { id = "muster", name = "Recruitment drive", cost = 0, fx = { levy = 6, happy = -0.04 },
+    text = "The army may be 6 stronger. Mood falls 4 points." },
+  { id = "schools", name = "Education", cost = 12, fx = { lore = 0.25, learn = 0.5 },
+    text = "Study gains a quarter and each school teaches half as many again." },
+}
 D.GIFT = 50
 D.SACK_SHARE = 0.4         -- of the treasury, carried off when the capital is sacked
 D.TRUCE_TURNS, D.PACT_TURNS = 6, 12

@@ -71,7 +71,8 @@ end
 
 -- Every rule a discovery can bend. Shares are added up: farm 0.25 means a quarter more food.
 T.NONE = { farm = 0, store = 0, growth = 0, tax = 0, happy = 0, arms = 0, upkeep = 0, lore = 0, trade = 0, envoy = 0, levy = 0,
-  walls = 0, pay = 0, sea = 0, siege = 0 }
+  walls = 0, pay = 0, sea = 0, siege = 0,
+  eat = 0, smoke = 0, craft = 0, build = 0, learn = 0, carry = 0 }   -- these six only policies change
 
 function T.new()
   return { done = {}, active = nil, points = 0, queue = {}, era = 1 }
@@ -136,8 +137,8 @@ end
 
 -- Study a turn earns: a little from the court, more from the people and the lands, and more again from learning.
 -- extra: study from schools.
-function T.rate(t, pop, lands, extra)
-  return (3 + pop * 0.1 + max(0, lands - 1) * 0.5 + (extra or 0)) * (1 + T.bonus(t).lore)
+function T.rate(t, pop, lands, extra, bonus)
+  return (3 + pop * 0.1 + max(0, lands - 1) * 0.5 + (extra or 0)) * (1 + (bonus or T.bonus(t)).lore)
 end
 
 -- A press on a discovery in the list: it becomes the one studied, or joins or leaves the queue behind it.
@@ -173,8 +174,8 @@ function T.pick(t, id)
 end
 
 -- One turn of study. Returns the points earned, the names learned and the new age's number if one opened.
-function T.study(t, pop, lands, extra)
-  local gain = T.rate(t, pop, lands, extra)
+function T.study(t, pop, lands, extra, bonus)
+  local gain = T.rate(t, pop, lands, extra, bonus)
   local learned, opened = {}, nil
   t.points = t.points + gain
   while true do

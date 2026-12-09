@@ -513,12 +513,13 @@ local function reportDraw(game, m)
   row("  Upkeep", "-" .. round(r.upkeep))
   local world = r.world
   if world then
-    row("  Lands and trade", "+" .. round(world.tribute + world.trade + world.loot))
-    row("  Army pay", "-" .. round(world.army), world.deserted > 0)
+    -- Deals for goods count with trade, and policies with the army, to keep the page to its rows.
+    row("  Lands and trade", signed(world.tribute + world.trade + world.loot + world.sold - world.bought))
+    row(world.policy > 0 and "  Army and policies" or "  Army pay", "-" .. round(world.army + world.policy), world.deserted > 0)
   end
   -- Whatever the rows above do not explain: building, orders, an event's price, a sacked treasury.
   local rest = (r.gold - r.gold0) - (round(r.taxes) + round(r.exports + (r.trade or 0)) - round(r.upkeep))
-  if world then rest = rest - (round(world.tribute + world.trade + world.loot) - round(world.army)) end
+  if world then rest = rest - (round(world.tribute + world.trade + world.loot + world.sold - world.bought) - round(world.army + world.policy)) end
   if rest <= -3 then row("  Built, bought and lost", tostring(rest), true)
   elseif rest >= 3 then row("  Other gains", "+" .. rest) end
   if world then row("Study", "+" .. round(world.study)) end

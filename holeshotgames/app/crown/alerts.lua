@@ -41,6 +41,9 @@ function A.list(game)
   if capital.turn >= 3 and not tech.active and #tech.queue == 0 and known < #Tech.LIST then
     add(nil, "sun", "Your scholars have nothing to study", "A opens Research.", { open = "research" })
   end
+  if next(r.deals) and Realm.forecast(r, capital).partners == 0 then
+    add(nil, "sun", "No route for your trade deals", "No nation trades with you, so no trader comes. Offer trade to one under Diplomacy.", { open = "world" })
+  end
   local turn = D.TURN_TICKS
   for k, t in ipairs(game.towns) do
     local c, s = t.city, t.city.stat
