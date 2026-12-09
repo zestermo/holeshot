@@ -2,6 +2,7 @@ local retro = require("lib.retro")
 local sfx = require("lib.sfx")
 local juice = require("lib.juice")
 local Logo = require("gridiron.logos")
+local Pad = require("gridiron.pad")
 
 -- Gridiron Dynasty's own look for everything the shared shell draws: the title, the menus, the pause and help
 -- pages, the button hints and the wipe between screens. The language is a stadium broadcast: slanted plates like
@@ -174,12 +175,13 @@ function S.drawPause(menu, t)
   menu:draw(W / 2, 52)
 end
 
--- The help page is the coach's chalkboard.
--- game.help is a list of pages here, each a list of paragraphs; left and right turn them.
+-- The help page is the coach's chalkboard. game.help is a list of pages (see gridiron.howto): a picture of that
+-- part of the game, then each button with what it does there. Left and right turn the pages.
 function S.drawHelp(game, t, page)
   retro.rect(0, 0, W, H, "black", 0.7 * ease(t, 12))
+  local slide = (1 - back(t / 0.4)) * H
   lg.push()
-  lg.translate(0, (1 - back(t / 0.4)) * H)
+  lg.translate(0, slide)
   local board = retro.mix("teal", "black", 0.55)
   retro.rect(10, 8, W - 20, H - 16, "bark")
   retro.rect(12, 10, W - 24, H - 20, "brown")
@@ -188,48 +190,96 @@ function S.drawHelp(game, t, page)
   retro.rect(16, H - 18, W - 32, 4, "bark")
   retro.rect(40, H - 20, 14, 3, "white")
   retro.rect(60, H - 20, 9, 3, "sun")
-  -- A play scrawled in the corner: O for us, X for them.
-  local a = 0.2
-  for i = 0, 4 do retro.text("O", 228 + i * 11, 34, { c = "white", a = a }) end
-  for i = 0, 3 do retro.text("X", 233 + i * 11, 24, { c = "white", a = a }) end
-  retro.rect(250, 42, 1, 9, "white", a)
-  retro.rect(250, 50, 22, 1, "white", a)
-  S.head("HOW TO PLAY", 26, 15, { c = "cream" })
-  retro.rect(26, 36, 104, 1, "white", 0.5)
-  local y = 44
-  local pg = game.help[page or 1] or game.help[1]
-  retro.text(pg.title .. "  " .. (page or 1) .. "/" .. #game.help, W - 24, 15, { c = "sun", align = "right" })
-  for _, para in ipairs(pg) do
+  local n = #game.help
+  page = page or 1
+  local pg = game.help[page] or game.help[1]
+  S.head(pg.title, 24, 14, { c = "cream" })
+  retro.text(page .. " OF " .. n, W - 24, 20, { c = "sun", align = "right" })
+  retro.rect(24, 35, W - 48, 1, "white", 0.5)
+  local y = 42
+  if pg.pic then
+    -- The picture is pinned to the board like a photograph.
+    local px, py, pw, ph = 24, 40, W - 48, 78
+    retro.rect(px - 2, py - 2, pw + 4, ph + 4, "black", 0.5)
+    retro.rect(px - 1, py - 1, pw + 2, ph + 2, "cream")
+    retro.clip(px, py + slide, pw, ph)
+    pg.pic(px, py, pw, ph, love.timer.getTime())
+    retro.clip()
+    y = py + ph + 6
+  end
+  for _, r in ipairs(pg.rows or {}) do
+    local tx = 24
+    if r[1] then
+      local keys = type(r[1]) == "table" and r[1] or { r[1] }
+      for _, k in ipairs(keys) do tx = tx + S.key(k, tx + 2, y) + 3 end
+      tx = 64
+    end
+    local lines = retro.wrap(r[2], W - 24 - tx)
+    for i, line in ipairs(lines) do retro.text(line, tx, y + (i - 1) * 9, { c = "white" }) end
+    y = y + #lines * 9 + 4
+  end
+  for _, para in ipairs(pg.text or {}) do
     for _, line in ipairs(retro.wrap(para, W - 56)) do
       retro.text(line, 26, y, { c = "white" })
       y = y + 10
     end
     y = y + 5
   end
-  S.hints({ { "D-PAD", "PAGE" }, { "A", "BACK" } }, W / 2, H - 32, "center")
+  -- A dot for every page along the chalk tray, the open one lit.
+  for i = 1, n do retro.rect(W / 2 - n * 4 + (i - 1) * 8 + 2, H - 24, 4, 2, i == page and "sun" or "white", i == page and 1 or 0.35) end
+  S.hints({ { "L-R", "PAGE" }, { "A", "BACK" } }, W - 26, H - 33, "right")
   lg.pop()
 end
 
 -- ---------------------------------------------------------------- button hints
 
-local CHIP = { A = "red", B = "gold", X = "purple", Y = "green", L = "slate", R = "slate" }
+-- A hint is a button and what it does. Buttons the console has are shown as pictures of themselves (the face
+-- buttons in their colours, the shoulders and triggers as bars, the D-pad as a cross); anything else is a word on
+-- a plate.
+local ICON = {
+  A = { "a" }, B = { "b" }, X = { "x" }, Y = { "y" }, L = { "l" }, R = { "r" }, L2 = { "l2" }, R2 = { "r2" },
+  ["D-PAD"] = { "dpad" }, ["L-R"] = { "dpad_h" }, ["UP-DOWN"] = { "dpad_v" }, ["L/R"] = { "l", "r" },
+  ["A-L"] = { "a", "b", "x", "y", "l" }, STICK = { "stick" },
+}
+
+local function keyWidth(k)
+  local ic = ICON[k]
+  if not ic then return retro.width(k) + 7 end
+  local w = #ic - 1
+  for _, n in ipairs(ic) do w = w + Pad.width(n) end
+  return w
+end
+
+-- Draws the button k with its left edge at x on the text line y, and returns its width.
+function S.key(k, x, y)
+  local ic = ICON[k]
+  local w = keyWidth(k)
+  if not ic then
+    S.plate(x - 1, y, w, 9, "black", 0.5)
+    S.plate(x - 2, y - 1, w, 9, "slate")
+    S.plate(x - 2, y - 1, w, 1, "white", 0.3)
+    retro.text(k, x + w / 2, y, { align = "center", c = "white" })
+    return w
+  end
+  local ix = x
+  for _, n in ipairs(ic) do
+    local iw = Pad.width(n)
+    Pad.icon(n, ix, y - (iw > 9 and n:sub(1, 4) == "dpad" and 2 or 1))
+    ix = ix + iw + 1
+  end
+  return w
+end
 
 function S.hints(list, x, y, align)
   local total = 0
-  for _, h in ipairs(list) do
-    total = total + (#h[1] == 1 and 11 or retro.width(h[1]) + 7) + 4 + retro.width(h[2]) + 9
-  end
-  total = total - 9
+  for _, h in ipairs(list) do total = total + keyWidth(h[1]) + 3 + retro.width(h[2]) + 8 end
+  total = total - 8
   if align == "center" then x = x - total / 2 elseif align == "right" then x = x - total end
   x = floor(x)
   for _, h in ipairs(list) do
-    local chip = #h[1] == 1 and 11 or retro.width(h[1]) + 7
-    S.plate(x - 1, y, chip, 9, "black", 0.5)
-    S.plate(x - 2, y - 1, chip, 9, CHIP[h[1]] or "slate")
-    S.plate(x - 2, y - 1, chip, 1, "white", 0.3)
-    retro.text(h[1], x + chip / 2, y, { align = "center", c = "white" })
-    retro.text(h[2], x + chip + 4, y, { c = "cream", shadow = true })
-    x = x + chip + 4 + retro.width(h[2]) + 9
+    local w = S.key(h[1], x, y)
+    retro.text(h[2], x + w + 3, y, { c = "cream", shadow = true })
+    x = x + w + 3 + retro.width(h[2]) + 8
   end
 end
 

@@ -5,6 +5,7 @@ local sfx = require("lib.sfx")
 local sprites = require("lib.sprites")
 local F = require("gridiron.field")
 local P = require("gridiron.players")
+local Pad = require("gridiron.pad")
 
 -- One live play: 22 players, the ball, and everything between the snap and the whistle.
 -- Positions and speeds are in yards and yards per second; the offence always attacks +x.
@@ -46,7 +47,7 @@ local MOVES = {
   juke = { t = 0.30, cd = 1.4, brk = 0.16, spd = 0.95 },
 }
 
-local S = { phase = "idle", players = {}, off = {}, def = {}, ball = { state = "dead", x = 0, y = 0, z = 0 }, acc = 0, time = 0, t = 0 }
+local S = { STAMINA = STAMINA, phase = "idle", players = {}, off = {}, def = {}, ball = { state = "dead", x = 0, y = 0, z = 0 }, acc = 0, time = 0, t = 0 }
 local sheet, quads, closeSheet, closeQuads
 local order = {}
 local record -- set further down: saves one frame of the play for the replay
@@ -598,7 +599,11 @@ end
 
 local function routeTick(p)
   local b, r = S.ball, p.route
-  if b.state == "air" and b.target == p then return seek(p, b.tx, b.ty, 1, true) end
+  if b.state == "air" and b.target == p then
+    -- Diving for it, he covers the last of the ground faster and does not pull up.
+    if p.lay then return seek(p, b.tx, b.ty, 1.25) end
+    return seek(p, b.tx, b.ty, 1, true)
+  end
   if S.t < r.delay then return steer(p, 0, 0) end
   if r.i <= #r.pts then
     followPath(p)
@@ -652,13 +657,19 @@ local function intercept(d)
   sfx.play(S.ai and "clear" or "error")
 end
 
-local function catch(rec, great)
+local function catch(rec, great, lay)
   local b = S.ball
   S.caught = true
   b.state, b.holder = "held", rec
   S.carrier = rec
   rec.pose, rec.poseT, rec.auto = "catch", 0.25, false
-  if great then
+  if lay then
+    -- Laid out for it: he has the ball and is on the ground where he lands.
+    local sp = max(1, speedOf(rec))
+    rec.dive, rec.lay = 0.2, nil
+    rec.vx, rec.vy = rec.vx / sp * rec.spd * 0.8, rec.vy / sp * rec.spd * 0.8
+    say("DIVING CATCH!", rec, "sun")
+  elseif great then
     -- Plucked on the run: he keeps his stride.
     rec.vx, rec.vy = rec.vx * 0.9, rec.vy * 0.9
     say("GREAT HANDS!", rec, "sun")
@@ -702,14 +713,17 @@ local function arrive()
   -- The player's defender went up for it: in time and within reach, he is the man on the ball.
   local jump
   local u, up = S.user, S.uplay
-  if u and up and u.state == "ok" and S.t - up.t <= 0.5 and dist(u.x, u.y, b.tx, b.ty) <= 2.6 then
+  if u and up and (u.state == "ok" or up.kind == "dive") and S.t - up.t <= (up.kind == "dive" and 0.42 or 0.5)
+    and dist(u.x, u.y, b.tx, b.ty) <= (up.kind == "dive" and 3 or 2.6) then
     jump, near, nd = up.kind, u, min(nd, 0.6)
   end
   local dr = rec.state == "ok" and dist(rec.x, rec.y, b.tx, b.ty) or 99
   local hands = 0
   if b.press then hands = b.press <= 0.16 and 2 or (b.press <= 0.32 and 1 or -1) end
-  -- A well-timed catch reaches a little further.
-  if dr <= CATCH_R + (hands == 2 and 0.3 or 0) then
+  -- A well-timed catch reaches a little further, and a dive a good deal further.
+  local lay = b.layout
+  local reach = CATCH_R + (hands == 2 and 0.3 or 0) + (lay and 1.1 or 0)
+  if dr <= reach then
     local c = clamp(1 - nd / 2, 0, 1)
     if near and b.kind ~= "lob" then
       -- A defender on the far side of the receiver from the throw has the receiver's body in his way, as when
@@ -719,24 +733,27 @@ local function arrive()
       if dot < -0.2 then c = c * 0.55 end
     end
     if jump then c = max(c, 0.7) end
-    local p = 0.94 - 0.6 * c * S.diff.cover * (0.7 + (near and near.cov or 60) / 230) - (dr / CATCH_R) ^ 2 * 0.25 + (rec.cat - 75) * 0.004
+    local p = 0.94 - 0.6 * c * S.diff.cover * (0.7 + (near and near.cov or 60) / 230) - (dr / (lay and reach or CATCH_R)) ^ 2 * 0.25 + (rec.cat - 75) * 0.004
     if rec.deep and b.kind == "lob" then p = p + 0.08 end
     if b.kind == "bullet" then p = p + 0.06 * c elseif b.kind == "lob" then p = p - 0.1 * c end
     -- A bullet from close in is on the receiver before he can get his hands up.
     if b.kind == "bullet" and b.short then p = p - 0.07 end
     p = p + HANDS[hands]
+    -- A ball caught at full stretch is harder to hold.
+    if lay then p = p - 0.06 end
     -- A swat knocks most balls down and catches none; going for the pick breaks up fewer, wins the ball more
-    -- often, and leaves the defender on the ground if the catch is made.
-    if jump then p = p - (jump == "swat" and 0.32 or 0.1) end
+    -- often, and leaves the defender on the ground if the catch is made; a dive reaches further than either,
+    -- knocks down fewer than a swat and now and then comes up with the ball.
+    if jump then p = p - (jump == "swat" and 0.32 or (jump == "dive" and 0.22 or 0.1)) end
     if random() < clamp(p, 0.05, 0.97) then
       if jump == "pick" then u.state, u.timer = "stun", 0.9 end
-      return catch(rec, hands == 2)
+      return catch(rec, hands == 2, lay)
     end
     if c > 0.3 and jump ~= "swat" and random() < (0.08 + 0.22 * c * near.int / 100) * (near.hawk and 1.4 or 1) * (jump == "pick" and 2.6 or 1) then
       return intercept(near)
     end
-    if jump == "swat" then say("SWATTED!", u, "lime") end
-    return finish("incomplete", { note = jump == "swat" and "SWATTED AWAY" or (c > 0.3 and "BROKEN UP" or "DROPPED") })
+    if jump == "swat" then say("SWATTED!", u, "lime") elseif jump == "dive" then say("KNOCKED AWAY!", u, "lime") end
+    return finish("incomplete", { note = jump == "swat" and "SWATTED AWAY" or (jump == "dive" and "KNOCKED AWAY" or (c > 0.3 and "BROKEN UP" or "DROPPED")) })
   end
   if near and nd <= 1.2 and jump ~= "swat" and random() < 0.3 * near.int / 70 * (jump == "pick" and 2 or 1) then return intercept(near) end
   finish("incomplete", { note = "OFF TARGET" })
@@ -1041,7 +1058,7 @@ local function carrierTick(c)
   end
   local k = 1
   local sprint = S.ai or input.down("r2")
-  if sprint and (c ~= S.qb or S.scramble) and S.stamina > 0 and (mx ~= 0 or my ~= 0) then
+  if sprint and (c ~= S.qb or S.scramble or not S.ai) and S.stamina > 0 and (mx ~= 0 or my ~= 0) then
     -- The computer's runner has less of a burst than the player's, so his breakaways can be run down.
     k = S.ai and 1.07 or 1.12
     S.stamina = S.stamina - DT
@@ -1189,6 +1206,7 @@ end
 local function tryTackle(d, c)
   d.tcd = 0.7
   local p
+  local hit = d.hit and d.hit > S.t
   if c.dive then
     p = 1
   elseif c == S.qb and not S.scramble then
@@ -1204,14 +1222,14 @@ local function tryTackle(d, c)
       if e ~= d and e.state == "ok" and dist(e.x, e.y, c.x, c.y) < 3 then help = help + 1 end
     end
     p = p + min(2, help) * 0.07
-    -- A dive is a surer tackle than an arm.
-    if d.lunge then p = p + 0.1 end
+    -- A dive is a surer tackle than an arm, and so, by less, is a hit he has set himself for.
+    if d.lunge then p = p + 0.1 elseif hit then p = p + 0.04 end
     if speedOf(c) < 2.5 then p = p + 0.12 end
     if S.t - (c.lastBreak or -9) < 0.6 then p = p + 0.12 end
     p = clamp(p, 0.08, 0.97)
   end
   if random() >= p then
-    d.state, d.timer, d.lunge = "stun", d.lunge and 1.0 or 0.7, nil
+    d.state, d.timer, d.lunge = "stun", d.lunge and 1.0 or (hit and 0.9 or 0.7), nil
     -- Breaking a tackle costs the runner his stride for a moment.
     c.lastBreak, c.stagger = S.t, 0.45
     S.breaks = S.breaks + 1
@@ -1224,7 +1242,9 @@ local function tryTackle(d, c)
   fx.shake(2)
   sfx.play("hit")
   if c.team == "def" then return finish("int", { spot = c.x, intBy = S.pickedBy }) end
-  if (c ~= S.qb or S.returning) and random() < 0.011 * (1 + (70 - c.sec) * 0.025) then return fumble(c, d) end
+  if hit and c.team == "off" then say("BIG HIT!", d, "lime") end
+  -- A hit jars the ball loose three times as often as an ordinary tackle.
+  if (c ~= S.qb or S.returning) and random() < 0.011 * (1 + (70 - c.sec) * 0.025) * (hit and 3 or 1) then return fumble(c, d) end
   finish("tackle", { spot = c.x, sack = c == S.qb and not S.scramble and c.x < S.los, tackler = d.pl })
 end
 
@@ -1329,7 +1349,7 @@ local function step()
   if not c then return end
   for _, d in ipairs(c.team == "off" and S.def or S.off) do
     -- S.diff.reach lengthens the arms of the player's own defenders a little, so a runner cannot brush past them.
-    if d.state == "ok" and d.tcd <= 0 and dist(d.x, d.y, c.x, c.y) < TACKLE_R + (c.team == "off" and S.diff.reach or 0) + (d.lunge and 0.7 or 0) then
+    if d.state == "ok" and d.tcd <= 0 and dist(d.x, d.y, c.x, c.y) < TACKLE_R + (c.team == "off" and S.diff.reach or 0) + (d.lunge and 0.7 or 0) + (d.hit and d.hit > S.t and 0.3 or 0) then
       tryTackle(d, c)
       if S.phase ~= "live" then return end
     end
@@ -1409,8 +1429,9 @@ local function switchUser()
   sfx.play("move")
 end
 
--- The buttons while the player's side defends: A dives at the runner (or fights off a block), B takes the
--- defender nearest the ball, and with a pass in the air X swats at it and Y goes for the interception.
+-- The buttons while the player's side defends, each doing what it does for a runner as nearly as it can: A is
+-- the strong arm (a hit on the runner, or fighting off a block), B changes man, Y dives. With a pass in the air
+-- A goes up to catch it, X swats it and Y dives at it.
 local function userAction(a)
   local d, b, c = S.user, S.ball, S.carrier
   if S.intercepted or S.returning or b.state == "loose" then return end
@@ -1422,13 +1443,24 @@ local function userAction(a)
   end
   if d.state ~= "ok" or d.lunge then return end
   if b.state == "air" and b.target and b.kind ~= "kick" then
-    if (a == "x" or a == "y" or a == "a") and not S.uplay then
-      S.uplay = { kind = a == "y" and "pick" or "swat", t = S.t }
+    if (a == "a" or a == "x" or a == "y") and not S.uplay then
+      local kind = a == "a" and "pick" or (a == "x" and "swat" or "dive")
+      S.uplay = { kind = kind, t = S.t }
       d.pose, d.poseT, d.free = "catch", 0.35, true
+      if kind == "dive" then
+        -- He lays out toward the spot the ball is coming down on, and is on the ground afterwards.
+        local dx, dy = b.tx - d.x, b.ty - d.y
+        local dd = max(0.1, sqrt(dx * dx + dy * dy))
+        local sp = min(d.spd * 1.5, dd / 0.3)
+        d.lunge = 0.3
+        d.vx, d.vy = dx / dd * sp, dy / dd * sp
+        sfx.play("drop")
+      end
     end
     return
   end
-  if a == "a" and c and c.team == "off" and b.state == "held" then
+  if not (c and c.team == "off" and b.state == "held") then return end
+  if a == "y" then
     -- The dive goes at the runner when he is close, otherwise the way the defender is running.
     local dx, dy = c.x + c.vx * 0.15 - d.x, c.y + c.vy * 0.15 - d.y
     local dd = sqrt(dx * dx + dy * dy)
@@ -1440,17 +1472,34 @@ local function userAction(a)
     d.lunge, d.free = 0.24, true
     d.vx, d.vy = dx / dd * d.spd * 1.55, dy / dd * d.spd * 1.55
     sfx.play("drop")
+  elseif a == "a" and (d.hitCd or 0) <= S.t then
+    -- Set for the hit: for a moment his arms are longer and his tackle surer, and the ball comes loose more
+    -- often. A runner who slips it leaves him standing for longer than an ordinary miss.
+    d.hit, d.hitCd, d.free = S.t + 0.35, S.t + 1.2, true
+    d.pose, d.poseT = "block", 0.3
+    sfx.play("move")
   end
 end
 
--- "lunge" while the player's defender is diving, "air" while a pass he can jump for is on its way, "block" while
--- he is held by a blocker, true otherwise; nil when the player has no defender.
+-- "air" while a pass the player's defender can go up for is on its way, "block" while he is held by a blocker,
+-- "back" while he runs an interception back, true otherwise; nil when the player has no defender.
 function S.defending()
   local d = S.user
   if not d or S.phase ~= "live" then return nil end
+  if S.intercepted then return "back" end
   if d.state == "engaged" then return "block" end
   if S.ball.state == "air" and S.ball.target then return "air" end
   return true
+end
+
+-- True when the runner's move (stiff, spin or juke) has had its rest.
+function S.ready(name)
+  return S.cd[name] <= 0
+end
+
+-- True when the player's defender may set himself for another hit.
+function S.canHit()
+  return S.user ~= nil and (S.user.hitCd or 0) <= S.t and S.user.state == "ok"
 end
 
 function S.action(a)
@@ -1458,15 +1507,22 @@ function S.action(a)
   if S.phase == "live" and S.ai and S.user then return userAction(a) end
   if S.phase ~= "live" or S.ai then return end
   if b.state == "air" and b.target and b.kind ~= "kick" then
-    -- One press of A as the pass comes down. Presses made while it is still far off are ignored.
-    if a == "a" and not b.press and b.T - b.t <= 0.5 then b.press = b.T - b.t end
+    -- One press as the pass comes down: A to catch it in stride, Y to dive for it. Presses made while it is
+    -- still far off are ignored.
+    if (a == "a" or a == "y") and not b.press and b.T - b.t <= 0.5 then
+      b.press, b.layout = b.T - b.t, a == "y"
+      if b.layout then b.target.lay = true end
+    end
     return
   end
   if not c or c.team ~= "off" then return end
   if c == S.qb and not S.scramble then
     if S.play.kind ~= "pass" or S.t < 0.15 or S.t < S.pumpT then return end
-    if a == "r" then return throwAway() end
-    if a == "r2" then return pump() end
+    -- R gets rid of the ball: a pump fake while a throw is wound up, out of bounds otherwise.
+    if a == "r" then
+      if S.charge then return pump() end
+      return throwAway()
+    end
     local rec = S.byLabel[a]
     if rec and not S.charge then S.charge = { btn = a, rec = rec, t = 0, ax = 0, ay = 0 } end
     return
@@ -1549,6 +1605,7 @@ local function frameOf(p)
   local fr = sheet.meta.frames
   if p.state == "down" then return fr.down end
   if p.dive or p.lunge then return fr.dive end
+  if p.lay and S.ball.state == "air" and S.ball.T - S.ball.t < 0.28 then return fr.dive end
   if p.pose == "cheer" then return fr.cheer + floor(S.time * 6) % fr.cheerN end
   if p.poseT > 0 then return fr[p.pose] end
   if S.charge and p == S.qb then return fr.wind end
@@ -1606,6 +1663,34 @@ local function drawPlayer(p)
   local x, y = drawBody(p, sx, sy, frameOf(p), face)
   if S.flip then face = -face end
   if p.move == "stiff" then retro.rect(x + face * 7 * z, y - 13 * z, 2 * z, 2 * z, "white") end
+end
+
+-- For the help pages: one man with his feet at screen x, y, from the close camera's set or, with small, the wide
+-- camera's. frame is a name from the sheet ("stand", "run", "wind", "catch", "dive" ...), step picks one stride
+-- of "run", and kit is { jersey, helmet }.
+function S.sketch(x, y, frame, face, kit, step, small)
+  local sh, qd = closeSheet, closeQuads
+  if small then sh, qd = sheet, quads end
+  local m = sh.meta
+  local f = m.frames[frame] + (step or 0)
+  x, y = floor(x), floor(y)
+  if frame ~= "dive" and frame ~= "down" then
+    retro.color("black", 0.3)
+    love.graphics.ellipse("fill", x, y, small and 6 or 9, small and 2.5 or 3.5)
+  end
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(sh.image, qd[m.rows.skin[1]][f], x, y, 0, face, 1, m.ox, m.oy)
+  retro.color(kit.jersey)
+  love.graphics.draw(sh.image, qd[m.rows.jersey][f], x, y, 0, face, 1, m.ox, m.oy)
+  retro.color(kit.helmet)
+  love.graphics.draw(sh.image, qd[m.rows.helmet][f], x, y, 0, face, 1, m.ox, m.oy)
+end
+
+-- The ball for the help pages, centred on x, y.
+function S.sketchBall(x, y, frame)
+  local m = closeSheet.meta.ball
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(closeSheet.image, closeQuads.ball[frame or 0], floor(x), floor(y), 0, 1, 1, m.size / 2, m.size / 2)
 end
 
 -- A replay frame: the ball (x, y, height or -1 when held, the holder's facing, 1 when he is down), then x, y,
@@ -1748,30 +1833,30 @@ local function drawRoutes()
   end
 end
 
+-- Over each receiver, the button that throws to him: drawn whole in its place in the diamond of four, with a thin
+-- circle where each of the other three sits.
 local function drawLabels()
   local passing = S.phase == "pre" or (S.phase == "live" and S.carrier == S.qb and not S.scramble and S.play.kind == "pass")
   if not passing or S.play.kind ~= "pass" or S.ai then return end
   for _, p in ipairs(S.eligible) do
-    local sx, sy = SX(p.x), F.sy(p.y) - 31 * F.zoom
-    local cx = clamp(sx, 8, retro.W - 8)
-    local cy = clamp(sy, F.TOP + 2, F.TOP + F.VIEW - 12)
+    local sx, sy = SX(p.x), F.sy(p.y) - 32 * F.zoom
+    local cx = floor(clamp(sx, 11, retro.W - 11))
+    local cy = floor(clamp(sy, F.TOP + 11, F.TOP + F.VIEW - 16))
     local hot = S.charge and S.charge.rec == p
-    if hot then retro.rect(cx - 6, cy - 2, 12, 13, "white") end
     if S.phase == "live" then
-      -- A green bar under the letter: nobody is within reach of him right now.
+      -- A green bar under the diamond: nobody is within reach of him right now.
       local nd = 99
       for _, d in ipairs(S.def) do
         if d.state == "ok" then nd = min(nd, dist(d.x, d.y, p.x, p.y)) end
       end
       if nd > 3.2 then
-        retro.rect(cx - 5, cy + 10, 10, 3, "black", 0.6)
-        retro.rect(cx - 4, cy + 10, 9, 2, "lime")
+        retro.rect(cx - 5, cy + 11, 11, 4, "black", 0.6)
+        retro.rect(cx - 4, cy + 12, 9, 2, "lime")
       end
     end
-    retro.rect(cx - 5, cy - 1, 10, 11, "black", 0.6)
-    retro.rect(cx - 4, cy, 9, 9, CHIP[p.label])
-    retro.text(p.label, cx + 0.5, cy + 1, { align = "center", c = "white" })
-    if cx ~= sx then retro.rect(sx < cx and cx - 8 or cx + 6, cy + 3, 2, 3, "white") end
+    -- While one throw is wound up the others fade back.
+    Pad.diamond(p.label, cx, cy, hot, (S.charge and not hot) and 0.6 or 1)
+    if cx ~= floor(sx) then retro.rect(sx < cx and cx - 12 or cx + 11, cy - 1, 2, 3, "white") end
   end
 end
 
@@ -1864,6 +1949,11 @@ function S.draw(routes)
   drawBall(bx, by, frame)
   drawLabels()
   drawAim()
+  if b.state == "air" and b.target and b.kind ~= "kick" and not b.press and not S.ai and b.T - b.t <= 0.5 then
+    -- Over the receiver once a press will count: the catch button, ringed when the moment has come.
+    local r = b.target
+    Pad.diamond("a", clamp(SX(r.x), 11, retro.W - 11), max(F.TOP + 11, F.sy(r.y) - 32 * z), b.T - b.t <= 0.16)
+  end
 end
 
 return S

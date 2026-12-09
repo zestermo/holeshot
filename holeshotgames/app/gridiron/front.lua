@@ -835,6 +835,8 @@ return function(O)
         "Makes throws a little more accurate." },
       { function() return "ON DEFENCE: " .. (c.defend and "PLAY A DEFENDER" or "CALL AND WATCH") end, function() c.defend = not c.defend end,
         "Whether you start each defensive play steering one of your men. L and R in the defensive huddle change it for a play." },
+      { function() return "MOVE PAD: " .. (c.guide ~= false and "ON" or "OFF") end, function() c.guide = c.guide == false end,
+        "Shows the four buttons in a corner of the field with what each does at that moment." },
       { function() return "REPLAYS: " .. ({ big = "BIG PLAYS", td = "TOUCHDOWNS", off = "OFF" })[c.replays or "big"] end, function(d)
         local order = { "big", "td", "off" }
         local at = 1
@@ -856,12 +858,12 @@ return function(O)
     function s:draw()
       O.frame("SETTINGS")
       for i, r in ipairs(rows) do
-        local y = 26 + i * 18
+        local y = 22 + i * 15
         local on = i == self.sel
-        if on then retro.rect(8, y - 4, 304, 15, "wine") end
+        if on then retro.rect(8, y - 3, 304, 13, "wine") end
         txt(r[1](), 16, y, on and "white" or "silver")
       end
-      for i, w in ipairs(retro.wrap(rows[self.sel][3], 296)) do txt(w, 12, 140 + i * 10, "cream") end
+      for i, w in ipairs(retro.wrap(rows[self.sel][3], 296)) do txt(w, 12, 156 + i * 10, "cream") end
       gui.hints({ { "D-PAD", "CHANGE" }, { "B", "CLOSE" } })
     end
     return gui.push(s)

@@ -7,6 +7,7 @@ local input = require("lib.input")
 local juice = require("lib.juice")
 local gui = require("gridiron.gui")
 local skin = require("gridiron.skin")
+local Pad = require("gridiron.pad")
 local F = require("gridiron.field")
 local S = require("gridiron.sim")
 local book = require("gridiron.playbook")
@@ -99,6 +100,23 @@ local function ballOn(own, other, yl)
   return other.abbr .. " " .. (100 - yl)
 end
 
+-- How far apart two palette colours are: 0 for the same colour, about 1.7 for black and white.
+local function apart(a, b)
+  local p, q = retro.pal[a], retro.pal[b]
+  return math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 + (p[3] - q[3]) ^ 2)
+end
+
+-- The visitors' kit: a white jersey under a helmet in their own colour. Against a home side in white helmets
+-- that would be the same two colours the other way up, so there they wear their second colour as the jersey,
+-- unless it is pale or close to the home jersey.
+local function visitors(team, home)
+  local second = team.helmet
+  if apart(home.helmet, "white") < 0.35 and apart(second, "white") >= 0.35 and apart(second, home.jersey) > 0.45 then
+    return { jersey = second, helmet = team.jersey }
+  end
+  return { jersey = "white", helmet = team.jersey }
+end
+
 -- o: C (career), me and opp (team ids), home (the player is at home), playoff, qlen, diff, key (save name for the
 -- checkpoint), resume (a checkpoint to carry on from), done(result).
 function M.begin(o)
@@ -106,9 +124,8 @@ function M.begin(o)
   self.o, self.C = o, o.C
   self.me, self.opp = T[o.me], T[o.opp]
   self.mine, self.theirs = D.side(L, o.C, o.me), D.side(L, o.C, o.opp)
-  local white = { jersey = "white", helmet = "white" }
-  local kitMe = o.home and self.me or { jersey = "white", helmet = self.me.jersey }
-  local kitOpp = o.home and { jersey = "white", helmet = self.opp.jersey } or self.opp
+  local kitMe = o.home and self.me or visitors(self.me, self.opp)
+  local kitOpp = o.home and visitors(self.opp, self.me) or self.opp
   self.kits = { off = kitMe, def = kitOpp }
   -- When the opponent has the ball the same kits swap sides.
   self.dkits = { off = kitOpp, def = kitMe }
@@ -123,6 +140,8 @@ function M.begin(o)
   self.call = 1
   -- The defender the coach plays himself when the other side has the ball: a place in S.USERS, or 0 to watch.
   self.duser = (o.defend or (o.C and o.C.defend)) and 1 or 0
+  -- The move pad on the field: on unless Settings turned it off.
+  self.guide = not (o.C and o.C.guide == false)
   -- The huddle's pages: favourites first, then the whole book by formation, then the kicking page.
   self.pages = book.huddle(o.C and o.C.fav)
   self:setPage(1)
@@ -1095,11 +1114,50 @@ local function drawHud(self)
   if line then retro.text(line, retro.W / 2, 13, { align = "center", c = "cream" }) end
 end
 
+-- The player has the ball in his hands and is running with it.
+local function carrying(self)
+  if self.mode == "return" then return S.carrier ~= nil end
+  return self.mode == "live" and S.ball.state == "held" and S.carrier and S.carrier.team == "off"
+    and not (S.carrier == S.qb and not S.scramble and S.play.kind == "pass") and (S.handed or S.downfield or S.scramble)
+end
+
+local RUNNER, CATCHER = {}, { a = { "CATCH" }, y = { "DIVE" } }
+local HELD = { a = { "FIGHT OFF" }, b = { "SWITCH" } }
+local PASSDEF = { a = { "CATCH" }, b = { "SWITCH" }, x = { "SWAT" }, y = { "DIVE" } }
+local TACKLER = { a = { "HIT" }, b = { "SWITCH" }, y = { "DIVE" } }
+
+-- The move pad: the four face buttons in a corner of the field, each in its place with what it does right now.
+-- It sits behind the play: bottom left when the coach's side has the ball, bottom right when it defends.
+local function drawPad(self)
+  if not self.guide or not self.showSim or S.replaying() then return end
+  local mode, list = self.mode, nil
+  if carrying(self) then
+    RUNNER.a, RUNNER.b = { "STIFF ARM", S.ready("stiff") }, { "SPIN", S.ready("spin") }
+    RUNNER.x, RUNNER.y = { "JUKE", S.ready("juke") }, { "DIVE" }
+    list = RUNNER
+  elseif mode == "live" and S.passing() == "air" then
+    list = CATCHER
+  elseif mode == "dlive" then
+    local st = S.defending()
+    if st == "block" then
+      list = HELD
+    elseif st == "air" then
+      list = PASSDEF
+    elseif st == true then
+      TACKLER.a[2] = S.canHit()
+      list = TACKLER
+    end
+  end
+  if not list then return end
+  Pad.moves(mode == "dlive" and retro.W - 4 or 4, F.TOP + F.VIEW - 35, list, mode == "dlive" and "right" or "left")
+end
+
 local function drawFooter(self)
   local m, mode = self.m, self.mode
   retro.rect(0, F.TOP + F.VIEW, retro.W, retro.H - F.TOP - F.VIEW, "night")
   retro.rect(0, F.TOP + F.VIEW, retro.W, 1, "black")
   local hints
+  local RUN = { { "D-PAD", "RUN" }, { "R2", "SPRINT" }, { "SEL", "CAMERA" } }
   if mode == "huddle" then
     hints = { { "A", "CALL IT" }, { "L-R", "PAGE" } }
     if m.run and m.toMe > 0 and not m.conv then hints[#hints + 1] = { "SEL", "TIMEOUT" } end
@@ -1107,7 +1165,7 @@ local function drawFooter(self)
     hints = { { "A", "HIKE" }, { "B", "HUDDLE" }, { "Y", "ROUTES" } }
   elseif mode == "return" then
     if S.carrier then
-      hints = { { "A", "STIFF" }, { "B", "SPIN" }, { "X", "JUKE" }, { "Y", "DIVE" }, { "R2", "RUN" }, { "SEL", "CAM" } }
+      hints = RUN
     elseif S.ball.state == "loose" then
       hints = { { "D-PAD", "GET ON THE BALL" } }
     else
@@ -1119,12 +1177,19 @@ local function drawFooter(self)
     hints = { { "A", "SNAP" }, { "D-PAD", "CALL" }, { "L/R", "PLAY AS" }, { "X", "SIM DRIVE" } }
   elseif mode == "dlive" then
     local st = S.defending()
-    if st == "block" then
-      hints = { { "A", "FIGHT OFF THE BLOCK" }, { "B", "SWITCH" } }
-    elseif st == "air" then
-      hints = { { "X", "SWAT" }, { "Y", "PICK IT OFF" }, { "B", "SWITCH" } }
+    if st == "back" then
+      hints = { { "D-PAD", "RUN IT BACK" } }
     elseif st then
-      hints = { { "A", "DIVE" }, { "B", "SWITCH" }, { "R2", "SPRINT" } }
+      hints = { { "D-PAD", "MOVE HIM" }, { "R2", "SPRINT" }, { "SEL", "CAMERA" } }
+      if not self.guide then
+        if st == "block" then
+          hints = { { "A", "FIGHT OFF" }, { "B", "SWITCH" } }
+        elseif st == "air" then
+          hints = { { "A", "CATCH" }, { "X", "SWAT" }, { "Y", "DIVE" }, { "B", "SWITCH" } }
+        else
+          hints = { { "A", "HIT" }, { "Y", "DIVE" }, { "B", "SWITCH" }, { "R2", "SPRINT" } }
+        end
+      end
     else
       hints = { { "SEL", "CAMERA" } }
     end
@@ -1132,15 +1197,15 @@ local function drawFooter(self)
     if S.ball.state == "loose" then
       hints = { { "D-PAD", "GET ON THE BALL" } }
     elseif S.passing() == "air" then
-      hints = { { "A", "CATCH AS THE RING CLOSES" } }
+      hints = { { "A", "CATCH AS THE RING CLOSES" }, { "Y", "DIVE FOR IT" } }
     elseif S.passing() == "wind" then
-      hints = { { "D-PAD", "LEAD HIM" }, { "L2", "LOB" }, { "LET GO", "THROW" } }
+      hints = { { "D-PAD", "LEAD HIM" }, { "L2", "LOB" }, { "R", "PUMP" }, { "LET GO", "THROW" } }
     elseif S.carrier == S.qb and not S.scramble and S.play.kind == "pass" then
-      hints = { { "A-L", "HOLD TO THROW" }, { "R2", "PUMP" }, { "R", "AWAY" } }
-    elseif S.carrier and S.carrier.team == "off" and (S.handed or S.downfield) then
-      hints = { { "A", "STIFF" }, { "B", "SPIN" }, { "X", "JUKE" }, { "Y", "DIVE" }, { "R2", "RUN" }, { "SEL", "CAM" } }
+      hints = { { "HOLD", "HIS BUTTON TO THROW" }, { "R", "THROW AWAY" }, { "R2", "SPRINT" } }
+    elseif carrying(self) then
+      hints = self.guide and RUN or { { "A", "STIFF" }, { "B", "SPIN" }, { "X", "JUKE" }, { "Y", "DIVE" }, { "R2", "SPRINT" } }
       retro.rect(retro.W / 2 - 40, F.TOP + F.VIEW + 3, 80, 2, "steel")
-      retro.rect(retro.W / 2 - 40, F.TOP + F.VIEW + 3, 80 * max(0, S.stamina) / 3, 2, "lime")
+      retro.rect(retro.W / 2 - 40, F.TOP + F.VIEW + 3, 80 * max(0, S.stamina) / S.STAMINA, 2, "lime")
     end
   elseif mode == "after" then
     hints = { { "A", "NEXT" } }
@@ -1387,6 +1452,7 @@ function M:draw()
       skin.head("REPLAY", 37, F.TOP + 11, { align = "center", c = "white", s = 0.6 })
     end
   end
+  drawPad(self)
   drawHud(self)
   drawFooter(self)
 end

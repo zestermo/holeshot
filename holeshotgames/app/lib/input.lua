@@ -32,8 +32,20 @@ end
 for b, a in pairs(padMap) do buttonsFor[a] = b end
 for b, a in pairs(padDir) do buttonsFor[a] = b end
 
+local SPOTS = {
+  [true] = { a = "right", b = "down", x = "up", y = "left" },
+  [false] = { a = "down", b = "right", x = "left", y = "up" },
+}
+local printedLayout = settings.nintendo_layout and true or false
+
+-- Where face button a sits in the diamond of four: "up", "down", "left" or "right".
+function input.spot(a)
+  return SPOTS[printedLayout][a]
+end
+
 -- Which face buttons mean A, B, X and Y: by the letters printed on the console (true) or by position (false).
 function input.setLayout(printed)
+  printedLayout = printed and true or false
   local m = printed and { b = "a", a = "b", y = "x", x = "y" } or { a = "a", b = "b", x = "x", y = "y" }
   for b, a in pairs(m) do
     padMap[b] = a

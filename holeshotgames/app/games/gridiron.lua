@@ -17,30 +17,9 @@ local G = {
   music = "fightsong",
   skin = "gridiron.skin",
   analog = true,
-  helpPages = 3,
-  help = {
-    {
-      title = "THE GAME",
-      "You are coach, general manager and owner: you run the club between games and play its matches. Exhibition, on the careers screen, is one game between any two clubs.",
-      "On offence you pick a play in the huddle and run it. Fourth down: the Special page has the punt and the field goal.",
-      "Kicking: the D-pad aims against the wind, then A three times: start the meter, set the power, strike in the green. You run back their kickoffs and punts yourself.",
-      "Big plays are replayed; Y on a result shows it again. Select changes the run camera.",
-    },
-    {
-      title = "OFFENCE",
-      "Passing: hold a receiver's button to wind up, longer for more zip. The D-pad leads him, L2 lobs, R2 pump fakes, R throws it away. Press A as the ring closes to catch.",
-      "Running: A stiff arm, B spin, X juke, Y dive, R2 sprint. The moves share a short rest, so pick the one the tackler in front of you calls for.",
-      "Past the line the quarterback is a runner like any other.",
-    },
-    {
-      title = "DEFENCE",
-      "Pick a call for each play (balanced, blitz, run stop or deep) and press A to snap. X simulates the rest of the drive.",
-      "L and R in the huddle choose a man to play yourself: linebacker, safety, corner or pass rusher, or nobody to watch. Settings says which you start with.",
-      "Your man does his job until you move him. A dives at the runner, or fights off a block when he is held. B takes the man nearest the ball. R2 sprints.",
-      "With a pass in the air, X swats it down and Y goes for the interception: the pick wins the ball more often but breaks up fewer, and a miss leaves you on the ground.",
-    },
-  },
+  help = require("gridiron.howto"),
 }
+G.helpPages = #G.help
 
 function G:load()
   S.load()
