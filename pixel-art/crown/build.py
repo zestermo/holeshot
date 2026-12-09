@@ -873,6 +873,7 @@ ICONS = {
     "i_time": ["OOOOOOOOO", ".OCCCCCO.", ".OTTTTTO.", "..OTTTO..", "...OTO...", "..OCTCO..", ".OCCTCCO.", ".OTTTTTO.", "OOOOOOOOO"],
     "i_clear": [".........", ".RR...RR.", ".RRR.RRR.", "..RRRRR..", "...RKR...", "..RRRRR..", ".RRK.KRR.", ".KK...KK.", "........."],
     "i_ledger": [".OOOOOOO.", "OCCCCCCCO", ".OCDDDCO.", ".OCCCCCO.", ".OCDDDCO.", ".OCCCCCO.", ".OCDDCCO.", "OCCCCCCTO", ".OOOOOOO."],
+    "i_alert": ["..OOOOO..", ".ORRRRRO.", "ORRRWRRRO", "ORRRWRRRO", "ORRRWRRRO", "ORRRRRRRO", "ORRRWRRRO", ".ORRRRRO.", "..OOOOO.."],
     "i_gov": [".........", "Y...Y...Y", "YY.YYY.YY", "YYYYYYYYY", "DYYYYYYYD", "OOOOOOOOO", "YRYYBYYRY", "OOOOOOOOO", "........."],
     "i_timber": [".........", "..OOOOOO.", ".OTXXXXXO", "OCTOXXXXO", "OTCOOOOO.", ".OOTXXXXO", ".OCTOXXXO", ".OTCOOOO.", "..OO....."],
     "i_stone": [".........", "...OOOO..", "..OHHHAO.", ".OHHHAAAO", ".OHAAAAAO", "OHHAAOOAO", "OHAAAOAAO", "OAAAAAAAO", ".OOOOOOO."],

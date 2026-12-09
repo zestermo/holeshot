@@ -19,6 +19,7 @@ local Gov = require("crown.governor")
 local Events = require("crown.events")
 local Goals = require("crown.goals")
 local Tech = require("crown.tech")
+local Lessons = require("crown.lessons")
 
 local N = D.N
 -- Three saved games. The first keeps the name the only save used to have.
@@ -234,7 +235,9 @@ function G:begin(opts)
   self:look(1)
   self.screen = "city"
   self.setup = nil
+  self.lesson = nil
   self:enter()
+  self.modal = map.advisor(self)
 end
 
 function G:restore()
@@ -274,6 +277,8 @@ function G:restore()
   self:look(clamp(math.floor(tonumber(data.at) or 1), 1, #towns))
   self.tool = (PAINT[data.tool] or D.PLACE[data.tool]) and data.tool or nil
   self.screen = data.screen == "world" and "world" or "city"
+  local lesson = tonumber(data.lesson)
+  self.lesson = (lesson and Lessons.STEPS[lesson]) and lesson or nil
 end
 
 function G:saveGame()
@@ -296,6 +301,7 @@ function G:saveGame()
     screen = self.screen,
     rng = self.rng:getState(),
     tool = self.tool or "",
+    lesson = self.lesson or 0,
   })
 end
 
@@ -433,6 +439,15 @@ function G:choose(id)
     self.modal = map.research(self)
   elseif id == "governor" then
     self.modal = map.governor(self)
+  elseif id == "alerts" then
+    self.modal = map.alerts(self)
+  elseif id == "lessons" then
+    if self.lesson then
+      self.lesson = nil
+      self:say("The lessons are put away.")
+    else
+      Lessons.start(self)
+    end
   elseif id == "finish" then
     self:finishTurn()
   else
@@ -800,6 +815,7 @@ function G:update(dt)
     self.toast.t = self.toast.t - dt
     if self.toast.t <= 0 then self.toast = nil end
   end
+  if self.lesson and not self.ff then Lessons.update(self) end
 
   if self.ff then
     for _ = 1, D.FF_PER_FRAME do

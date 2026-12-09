@@ -8,6 +8,8 @@ local sim = require("crown.sim")
 local view = require("crown.view")
 local skin = require("crown.skin")
 local paper = require("crown.paper")
+local Alerts = require("crown.alerts")
+local Lessons = require("crown.lessons")
 
 local H = {}
 
@@ -62,6 +64,8 @@ end
 -- One thing the player should do next, or nil when the town is ticking along.
 function H.tip(game)
   local c, s = game.city, game.city.stat
+  local lesson = Lessons.text(game)
+  if lesson then return lesson end
   if s.zonedRes == 0 and s.homes == 0 then return "Press X, pick Housing, paint by the road" end
   if s.zonedFarm == 0 and s.farms == 0 then return "Press X and paint Farmland near a road" end
   if c.turn == 1 and c.phase == "plan" then return "R2 runs time. X has Finish Turn." end
@@ -78,6 +82,15 @@ function H.tip(game)
   if s.pop >= 60 and s.tended < 0.3 then return "Few have a healer. Y shows who" end
   if s.pop >= 80 and s.guarded < 0.5 then return "Thieves are about: X, Watch post" end
   return nil
+end
+
+-- A red seal and a count in the top bar while anything needs the player.
+function H.drawAlerts(game, x)
+  local n, urgent = Alerts.count(game)
+  if n == 0 then return end
+  local beat = urgent > 0 and (0.75 + 0.25 * math.sin(love.timer.getTime() * 5)) or 1
+  view.plain("i_alert", x, 2, beat)
+  retro.text(tostring(n), x + 11, 3, { c = urgent > 0 and "coral" or "sun", shadow = true })
 end
 
 local function speedLabel(game)
@@ -103,6 +116,7 @@ function H.drawTop(game)
   local label, color = speedLabel(game)
   retro.text(label, 196, 3, { c = color, shadow = true })
   retro.text("T" .. c.turn .. " " .. sim.year(c.turn), retro.W - 3, 3, { c = "cream", align = "right", shadow = true })
+  H.drawAlerts(game, 230)
 end
 
 local function toolLine(game)

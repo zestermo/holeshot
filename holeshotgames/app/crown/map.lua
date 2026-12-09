@@ -11,6 +11,8 @@ local Tech = require("crown.tech")
 local Gov = require("crown.governor")
 local Events = require("crown.events")
 local Goals = require("crown.goals")
+local Alerts = require("crown.alerts")
+local Lessons = require("crown.lessons")
 local sim = require("crown.sim")
 local view = require("crown.view")
 local hud = require("crown.hud")
@@ -460,6 +462,60 @@ function M.goals(game)
 end
 
 -- The letter about something that has happened in a town. It must be answered.
+-- What needs the player, nation first and then town by town. A goes to the town, with the map that shows the
+-- trouble laid over it and the cursor on the first home that has it.
+function M.alerts(game, back)
+  local items = {}
+  for _, a in ipairs(Alerts.list(game)) do
+    items[#items + 1] = {
+      text = a.text, note = a.note, right = a.color == "coral" and "urgent" or nil, rightColor = "coral",
+      run = function(g)
+        g.modal = nil
+        if a.open == "research" then
+          sfx.play("select")
+          g.modal = M.research(g, back)
+        elseif a.open == "world" then
+          if g.screen ~= "world" then g:toWorld() end
+        elseif a.town then
+          local t = g.towns[a.town]
+          g.overlay = a.map
+          if a.spot then t.cur = { x = a.spot.x, y = a.spot.y } end
+          if g.screen == "city" and g.at == a.town then
+            if a.spot then g:moveTo(a.spot.x, a.spot.y) end
+            sfx.play("select")
+          else
+            g:visit(a.town)
+          end
+        end
+      end,
+    }
+  end
+  local n = #items
+  if n == 0 then
+    items[1] = { text = "All is well", dim = true, note = "Nothing needs you just now.", run = function(g)
+      sfx.play("back")
+      if back then back(g) else g.modal = nil end
+    end }
+  end
+  return list("Alerts", items, { head = n == 0 and "Your towns are in good order."
+    or (n .. (n == 1 and " thing needs you." or " things need you.") .. " A goes there."), back = back })
+end
+
+-- Asked once, when a new reign begins.
+function M.advisor(game)
+  local function answer(lesson)
+    return function(g)
+      if lesson then Lessons.start(g) else g.lesson = nil end
+      g.modal = nil
+      sfx.play("place")
+    end
+  end
+  return list("An Advisor", {
+    { text = "Yes, teach me", note = "Nine short lessons, each done by doing it. X, Lessons puts them away.", run = answer(true) },
+    { text = "No, I have ruled before", note = "X, Lessons starts them later if you change your mind.", run = answer(false) },
+  }, { head = "An old steward bows. Shall he walk you through your first turns?", must = true })
+end
+
 function M.event(game)
   local ev = game.realm.event
   local e = ev and Events.BY[ev.id]
@@ -557,6 +613,11 @@ function M.orders(game)
       g.modal = M.towns(g)
     end)
   end
+  local alerts = Alerts.list(game)
+  add("Alerts", #alerts > 0 and tostring(#alerts) or nil, "What needs you, in every town. A takes you there.", function(g)
+    sfx.play("select")
+    g.modal = M.alerts(g, function(g2) g2.modal = M.orders(g2) end)
+  end)
   add("Chronicle", nil, "Milestones of your reign and the four victories.", function(g)
     sfx.play("select")
     g.modal = M.goals(g)
@@ -1047,6 +1108,7 @@ local function drawTop(game)
   retro.text("Lands " .. #Realm.lands(r, ME), 58, 3, { c = "cream", shadow = true })
   retro.text("Army " .. Realm.armyOf(r, ME) .. " of " .. Realm.manpower(r, ME, c), 118, 3, { c = "cream", shadow = true })
   retro.text("T" .. c.turn .. " " .. sim.year(c.turn), retro.W - 3, 3, { c = "cream", align = "right", shadow = true })
+  hud.drawAlerts(game, 226)
 end
 
 local function drawBottom(game)
@@ -1065,6 +1127,8 @@ end
 -- What the slip under the top bar says when nothing has just happened.
 local function tip(game)
   if game.map.mode == "target" then return "Pick a neighbour: move or attack" end
+  local lesson = Lessons.text(game)
+  if lesson then return lesson end
   if not game.realm.acted and game.capital.turn <= 3 then return "A sends soldiers, X gives orders" end
   return nil
 end
