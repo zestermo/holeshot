@@ -11,6 +11,8 @@ local L = require("gridiron.league")
 local K = require("gridiron.career")
 local M = require("gridiron.match")
 local book = require("gridiron.playbook")
+local Honours = require("gridiron.honours")
+local Paper = require("gridiron.paper")
 
 -- The front office: rosters, contracts, trades, money, the offseason, and starting or loading a career.
 -- This file adds its screens to the office table O.
@@ -739,10 +741,20 @@ return function(O)
   function O.museum()
     local c = C()
     local h = c.hist
-    local s = { page = 1 }
-    local pages = { "TROPHIES", "SEASONS", "CLUB RECORDS", "RETIRED GREATS" }
+    local s = { page = 1, sel = 1 }
+    local pages = { "TROPHIES", "SEASONS", "RECORDS", "GREATS", "HALL", "PAPERS" }
+    local papers = h.papers or {}
     function s:action(a)
       if back(a) then return end
+      if self.page == 6 and #papers > 0 then
+        -- The front pages, newest first: A reads one.
+        if a == "up" or a == "down" then
+          self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % #papers + 1
+          sfx.play("move")
+        elseif a == "a" then
+          Paper.show(papers[#papers + 1 - self.sel])
+        end
+      end
       if a == "left" or a == "l" then
         self.page = (self.page - 2) % #pages + 1
         sfx.play("move")
@@ -768,8 +780,20 @@ return function(O)
           txt(year, x + 14, ty + 22, "cream", "center")
         end
         if #titles == 0 then txt("THE TROPHY CASE IS EMPTY. GO AND FILL IT.", 10, y + 16, "slate") end
-        txt("DIVISION TITLES: " .. (c.teams[c.team].div1 or 0), 10, 150, "sun")
-        txt("SEASONS IN CHARGE: " .. #h.seasons, 10, 162, "cream")
+        txt("DIVISION TITLES: " .. (c.teams[c.team].div1 or 0), 10, 138, "sun")
+        txt("SEASONS IN CHARGE: " .. #h.seasons, 10, 149, "cream")
+        -- The old enemy and the trophy the two clubs play for: on the shelf when it is here, a faint outline
+        -- of it when it is not.
+        local r, k, row = K.rivalry(c, c.team)
+        local other = T[c.team].rival
+        local here = r.holder == c.team
+        retro.rect(8, 162, 304, 1, "steel")
+        Honours.trophy(k, 10, 168, true, here and 1 or 0.3)
+        txt(row.name, 64, 170, here and "sun" or "silver")
+        txt(here and "ON YOUR SHELF" or "WITH " .. T[other].city, 64, 181, here and "lime" or "coral")
+        local mineW, theirW = row.a == c.team and r.wa or r.wb, row.a == c.team and r.wb or r.wa
+        txt("AGAINST " .. T[other].name .. ": WON " .. mineW .. ", LOST " .. theirW, 64, 192, "cream")
+        txt(r.heat >= 75 and "BITTER" or (r.heat >= 50 and "HEATED" or (r.heat >= 30 and "WARM" or "COOL")), 310, 170, r.heat >= 50 and "coral" or "slate", "right")
       elseif self.page == 2 then
         for i = #h.seasons, max(1, #h.seasons - 11), -1 do
           local e = h.seasons[i]
@@ -793,6 +817,36 @@ return function(O)
           end
           y = y + 12
         end
+      elseif self.page == 5 then
+        -- The league's Hall of Fame: the biggest careers that have ended since the coach arrived.
+        local list = h.hall or {}
+        txt("HALL OF FAME", 10, y, "sun")
+        y = y + 13
+        for i = #list, max(1, #list - 6), -1 do
+          local e = list[i]
+          txt(e.pos, 10, y, "sun")
+          txt(e.name, 32, y, "white")
+          txt((T[e.team] and T[e.team].abbr or "") .. "  " .. e.year, 310, y, "slate", "right")
+          local lines = statLines(e.ca, e.pos)
+          txt((e.aw > 0 and e.aw .. (e.aw == 1 and " AWARD. " or " AWARDS. ") or "") .. (lines[1] or ""), 32, y + 9, "cream")
+          y = y + 21
+        end
+        if #list == 0 then txt("NOBODY YET. THE GREATS OF TODAY ARE STILL PLAYING.", 10, y, "slate") end
+      elseif self.page == 6 then
+        txt("FRONT PAGES", 10, y, "sun")
+        y = y + 13
+        for i = 1, #papers do
+          local p = papers[#papers + 1 - i]
+          local on = i == self.sel
+          if on then
+            skin.plate(8, y - 2, 304, 11, skin.colors[1])
+            skin.plate(8, y - 2, 2, 11, skin.colors[2])
+          end
+          txt(p.date, 14, y, on and "white" or "slate")
+          txt(p.head, 306, y, on and "white" or (p.win and "lime" or "cream"), "right")
+          y = y + 12
+        end
+        if #papers == 0 then txt("NO GAME OF YOURS HAS MADE THE FRONT PAGE YET.", 10, y, "slate") end
       else
         -- The five latest shirts on the wall, each with the man's picture and his career line.
         local list = h.museum
@@ -815,7 +869,11 @@ return function(O)
         end
         if #list == 0 then txt("NO PLAYER HAS HAD HIS SHIRT RETIRED YET.", 10, y, "slate") end
       end
-      gui.hints({ { "L", "BACK" }, { "R", "NEXT" }, { "B", "CLOSE" } })
+      if self.page == 6 and #papers > 0 then
+        gui.hints({ { "A", "READ" }, { "L", "BACK" }, { "R", "NEXT" }, { "B", "CLOSE" } })
+      else
+        gui.hints({ { "L", "BACK" }, { "R", "NEXT" }, { "B", "CLOSE" } })
+      end
     end
     return gui.push(s)
   end
@@ -1571,14 +1629,15 @@ return function(O)
     end
     load()
     function s:resume() load() end
-    -- Under the three slots: the two things to do without a career.
+    -- Under the three slots: the things to do without a career.
     local extras = {
-      { "EXHIBITION GAME", "ANY TWO CLUBS, ONE GAME. NOTHING IS KEPT.", "SET IT UP", function() return O.exhibition() end },
-      { "PRACTICE FIELD", "ANY DRILL, AS OFTEN AS YOU LIKE. NO SCORE.", "CHOOSE A DRILL", function() return O.practice() end },
+      { "GREAT MOMENTS", "FAMOUS FINISHES, FOR MEDALS", "THE LADDER", function() return O.moments() end },
+      { "EXHIBITION GAME", "ANY TWO CLUBS, ONE GAME", "SET IT UP", function() return O.exhibition() end },
+      { "PRACTICE FIELD", "ANY DRILL, NO SCORE", "CHOOSE A DRILL", function() return O.practice() end },
     }
     function s:action(a)
       if a == "up" or a == "down" then
-        self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % 5 + 1
+        self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % (3 + #extras) + 1
         sfx.play("move")
       elseif a == "a" then
         sfx.play("select")
@@ -1623,16 +1682,16 @@ return function(O)
         end
       end
       for i, x in ipairs(extras) do
-        local y, on = 154 + (i - 1) * 30, self.sel == i + 3
-        skin.panel(14, y, 292, 26, on and 1 or 0.5)
+        local y, on = 154 + (i - 1) * 19, self.sel == i + 3
+        skin.panel(14, y, 292, 17, on and 1 or 0.5)
         if on then
-          retro.rect(14, y + 2, 292, 24, "steel", 0.45)
-          skin.plate(6, y, 9, 26, skin.colors[1])
-          skin.plate(17, y, 2, 26, skin.colors[2])
+          retro.rect(14, y + 2, 292, 15, "steel", 0.45)
+          skin.plate(6, y, 9, 17, skin.colors[1])
+          skin.plate(17, y, 2, 17, skin.colors[2])
         end
-        gui.logo(gui.LEAGUE, 26, y + 5, 16)
+        if i == 1 then Honours.medal(3, 28, y + 3, false) else gui.logo(gui.LEAGUE, 26, y + 1, 16) end
         txt(x[1], 48, y + 5, on and "white" or "cream")
-        txt(x[2], 48, y + 15, "slate")
+        txt(x[2], 298, y + 5, "slate", "right")
       end
       local hints = { { "A", self.sel > 3 and extras[self.sel - 3][3] or (info[self.sel] and "CONTINUE" or "NEW CAREER") } }
       if info[self.sel] then hints[2] = { "X", "DELETE" } end

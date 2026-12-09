@@ -94,6 +94,52 @@ for i = 1, #list do
   T[i].off, T[i].def = id[1], id[2]
 end
 
+-- What each ground is like to play at. The match and the kicking screens read the trait from the day's scene.
+T.GROUND = {
+  altitude = { name = "THIN AIR", note = "Long kicks. Visitors tire late." },
+  wind = { name = "WIND TUNNEL", note = "It always blows here." },
+  dome = { name = "UNDER A ROOF", note = "No weather, and the noise stays in." },
+  mud = { name = "HEAVY PITCH", note = "Rain turns the middle to mud." },
+  frost = { name = "FROZEN FIELD", note = "Early snow, and kicks fall short." },
+  heat = { name = "FURNACE", note = "Visitors wilt late on." },
+  loud = { name = "WALL OF NOISE", note = "The crowd rattles visitors early." },
+  fast = { name = "FAST TRACK", note = "Dry days make everybody quicker." },
+}
+local GROUNDS = {
+  PDX = "mud", SEA = "loud", SDG = "fast", LAX = "fast", DEN = "altitude", SLC = "altitude", BOI = "frost", LVG = "dome",
+  ARI = "heat", DAL = "fast", HOU = "heat", ABQ = "altitude", KCP = "loud", OKL = "wind", OMA = "mud", MIN = "dome",
+  DET = "fast", CHI = "wind", CLE = "frost", MKE = "frost", NYS = "wind", BOS = "mud", PHI = "loud", PIT = "mud",
+  CAR = "fast", ATL = "heat", MIA = "heat", NSH = "loud", IND = "fast", STL = "mud", MEM = "heat", NOL = "dome",
+}
+
+-- Each club has one old enemy in its own division, and the two play for a trophy that the winner takes home.
+-- The number is the trophy's place on the honours sheet.
+T.TROPHIES = {
+  { "PDX", "SEA", "THE CHROME PISTON" }, { "SDG", "LAX", "THE PACIFIC CUP" }, { "DEN", "SLC", "THE SUMMIT SHIELD" },
+  { "BOI", "LVG", "THE LUCKY HORSESHOE" }, { "ARI", "ABQ", "THE DESERT STAR" }, { "DAL", "HOU", "THE BRANDING IRON" },
+  { "KCP", "OMA", "THE PRAIRIE BELL" }, { "OKL", "MIN", "THE WEATHER VANE" }, { "DET", "CHI", "THE STEEL CRANKSHAFT" },
+  { "CLE", "MKE", "THE OAK CASK" }, { "NYS", "BOS", "THE HARBOR LANTERN" }, { "PHI", "PIT", "THE KEYSTONE" },
+  { "CAR", "ATL", "THE DOGWOOD CUP" }, { "MIA", "NSH", "THE SILVER GUITAR" }, { "IND", "STL", "THE STARTING LIGHTS" },
+  { "MEM", "NOL", "THE BRASS TRUMPET" },
+}
+do
+  local by = {}
+  for i = 1, #list do
+    by[T[i].abbr] = i
+    T[i].ground = GROUNDS[T[i].abbr]
+  end
+  for k, r in ipairs(T.TROPHIES) do
+    local a, b = by[r[1]], by[r[2]]
+    r.a, r.b, r.name = a, b, r[3]
+    T[a].rival, T[b].rival, T[a].trophy, T[b].trophy = b, a, k, k
+  end
+end
+
+-- The trophy two clubs play for, as its place in T.TROPHIES, or nil when they are not old enemies.
+function T.trophyFor(a, b)
+  return T[a].rival == b and T[a].trophy or nil
+end
+
 -- A club's identity in a few words, as "GROUND GAME, RUN WALL".
 function T.identity(tid)
   local t = T[tid]

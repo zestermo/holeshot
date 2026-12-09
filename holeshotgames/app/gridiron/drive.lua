@@ -140,8 +140,10 @@ local function fourth(d, ctx, g, edge, ev)
   local off = d.off
   local ou = off.u
   local late = ctx.q >= 4 and ctx.clock < ctx.qlen * 0.4
+  -- ctx.air: how far a kick carries at this ground today (1 on an ordinary day).
+  local air = ctx.air or 1
   local dist = 100 - d.yl + 17
-  local range = 33 + ou.kpow * 0.25
+  local range = (33 + ou.kpow * 0.25) * air
   local behind = ctx.lead < 0 and late
   local go = (d.togo <= 1 and d.yl >= 55) or (d.togo <= 3 and d.yl >= 62 and dist > range)
   if behind and (ctx.lead < -3 or dist > range) and (d.yl > 35 or ctx.clock < ctx.qlen * 0.15) then go = true end
@@ -151,7 +153,7 @@ local function fourth(d, ctx, g, edge, ev)
   local k = off.lu.K[1]
   if dist <= range then
     add(d.box, k, "fa")
-    if g:random() < D.kickChance(dist, ou.k) + edge then
+    if g:random() < D.kickChance(dist / air, ou.k) + edge then
       add(d.box, k, "fm")
       ev.done, ev.pts, ev.text = "fg", 3, last(k) .. " " .. dist .. " YARD FIELD GOAL IS GOOD"
     else

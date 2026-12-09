@@ -14,6 +14,9 @@ local M = require("gridiron.match")
 local F = require("gridiron.field")
 local E = require("gridiron.events")
 local skin = require("gridiron.skin")
+local Paper = require("gridiron.paper")
+local Mm = require("gridiron.moments")
+local Honours = require("gridiron.honours")
 
 -- The coach's office: the hub between games, game day, and the screens that only show things.
 -- Roster moves, money and the offseason are added to O by gridiron.front.
@@ -195,20 +198,31 @@ local function finish(gm, home, index, res, mine, theirs)
   local playoff = C.phase == "post"
   local title = playoff and K.ROUNDS[C.post.round] or "WEEK " .. C.week .. " FINAL"
   local opp = home and gm.a or gm.h
+  local week, year, round = C.week, C.year, playoff and C.post.round or nil
+  local myPct, oppPct = L.pct(C.teams[C.team]), L.pct(C.teams[opp])
   if not gm.hs then
     K.book(C, gm, res, D.side(L, C, gm.h), D.side(L, C, gm.a), L.gameRng(C, C.week, index), playoff)
   end
   K.simRest(C)
-  local scores = {}
+  local scores, others = {}, {}
   for _, g2 in ipairs(K.games(C)) do
     scores[#scores + 1] = { T[g2.a].abbr, g2.as, T[g2.h].abbr, g2.hs, g2 == gm }
+    if g2 ~= gm then others[#others + 1] = T[g2.a].abbr .. " " .. g2.as .. " " .. T[g2.h].abbr .. " " .. g2.hs end
   end
   local info = {
     title = title, opp = opp, my = home and gm.hs or gm.as, their = home and gm.as or gm.hs, ot = gm.ot,
     mine = mine, theirs = theirs, stars = stars(res.box, C.team), scores = scores,
   }
+  -- The player of the game goes in the news, and on his own record.
+  local star = res.star and C.players[res.star]
+  if star then
+    star.pg = (star.pg or 0) + 1
+    if star.team == C.team then L.news(C, star.name .. " WAS THE PLAYER OF THE GAME AGAINST " .. T[opp].city .. ".") end
+  end
   local final = playoff and C.post.round == 4
+  local record = L.record(C.teams[C.team])
   K.endWeek(C)
+  local tr = gm.trophy
   if final then
     info.champion = info.my > info.their
     info.note = info.champion and "YOU ARE THE CHAMPIONS!" or "SO CLOSE. THE TITLE SLIPS AWAY."
@@ -216,6 +230,24 @@ local function finish(gm, home, index, res, mine, theirs)
     info.note = "THE SEASON ENDS HERE."
   elseif C.phase == "post" and not playoff then
     info.note = K.inPlayoffs(C, C.team) and "YOU ARE IN THE PLAYOFFS!" or "NO PLAYOFFS THIS YEAR."
+  elseif tr then
+    local name = T.TROPHIES[tr.k].name
+    info.note = tr.to == C.team and name .. (tr.moved and " COMES HOME!" or " STAYS WITH YOU.") or name .. (tr.moved and " IS LOST." or " STAYS AWAY.")
+  end
+  -- A game worth a headline gets a front page, shown after the final card and kept in the museum.
+  local b = star and res.box[star.id] or {}
+  local page = Paper.write({
+    tid = C.team, opp = opp, my = info.my, their = info.their, home = home, ot = gm.ot, week = week, year = year,
+    playoff = playoff and K.ROUNDS[round] or nil, final = final, nextRound = round and K.ROUNDS[round + 1] or nil,
+    trophy = tr and { name = T.TROPHIES[tr.k].name, moved = tr.moved, mine = tr.to == C.team, k = tr.k } or nil,
+    star = star and { name = star.name, lines = M.lines(b) } or nil, starMine = star and star.team == C.team,
+    big = (b.py or 0) >= 300 or (b.ry or 0) >= 150 or (b.cy or 0) >= 150 or (b.pt or 0) + (b.rt or 0) + (b.ct or 0) >= 4 or (b.sk or 0) >= 3 or (b.it or 0) >= 2,
+    mine = mine, theirs = theirs, record = record, myPct = myPct, oppPct = oppPct, others = others,
+    clinch = C.phase == "post" and not playoff and K.inPlayoffs(C, C.team),
+  })
+  if page then
+    Paper.file(C, page)
+    info.after = function() Paper.show(page) end
   end
   K.save(C)
   gui.pop()
@@ -227,19 +259,60 @@ function O.conditions(gm)
   local t = C.teams[gm.h]
   local g = love.math.newRandomGenerator(C.seed + C.year * 977 + C.week * 31 + gm.h)
   local roll, night = g:random(), g:random() < 0.3 or C.phase == "post"
+  local ground = T[gm.h].ground
+  local roof = ground == "dome"
   local weather = "clear"
-  if not T[gm.h].stadium:find("DOME") then
-    if roll < 0.09 and C.phase == "reg" and C.week >= 11 then weather = "snow" elseif roll < 0.22 then weather = "rain" end
+  if not roof then
+    -- A heavy pitch is one where it rains a lot, a frozen field one where the snow comes early, and it
+    -- seldom rains on a furnace.
+    local snow = ground == "frost" and (C.phase ~= "reg" or C.week >= 8) and 0.3 or ((C.phase == "reg" and C.week >= 11) and 0.09 or 0)
+    local rain = ground == "mud" and 0.42 or (ground == "heat" and 0.1 or 0.22)
+    if roll < snow then weather = "snow" elseif roll < rain then weather = "rain" end
   end
   local att = K.gate(C, gm.h)
-  -- The wind: none under a roof, a breeze most days, a blow in bad weather.
+  -- Old enemies fill the ground.
+  local tr = O.trophy(gm)
+  if tr then att = min(K.capacity(t), floor(att * (1.05 + tr.heat / 400))) end
+  -- The wind: none under a roof, a breeze most days, a blow in bad weather, and always a blow in a wind tunnel.
   local wind = { x = 0, y = 0 }
-  if not T[gm.h].stadium:find("DOME") then
-    local mph = g:random() * 12 + (weather ~= "clear" and 4 + g:random() * 6 or 0)
+  if not roof then
+    local mph = g:random() * 12 + (weather ~= "clear" and 4 + g:random() * 6 or 0) + (ground == "wind" and 9 or 0)
     local ang = g:random() * math.pi * 2
     wind = { x = math.cos(ang) * mph, y = math.sin(ang) * mph }
   end
-  return { tier = t.fac.stadium, fill = att / K.capacity(t), weather = weather, night = night, logo = gm.h, wind = wind }
+  local kick = ground == "altitude" and 1.08 or 1
+  if weather == "snow" then kick = kick * (ground == "frost" and 0.9 or 0.95) end
+  -- The home club's titles hang over the wall, and at the coach's own ground so do the names of its greats.
+  local banners, greats = {}, {}
+  for _, e in ipairs(C.hist.past or {}) do
+    if e.champ == gm.h then banners[#banners + 1] = e.year end
+  end
+  for _, e in ipairs(C.hist.seasons) do
+    if e.champ == gm.h then banners[#banners + 1] = e.year end
+  end
+  if gm.h == C.team then
+    for _, e in ipairs(C.hist.museum) do
+      if e.kind == "jersey" then greats[#greats + 1] = e.name:match("(%S+)$") or e.name end
+    end
+  end
+  return {
+    tier = t.fac.stadium, fill = att / K.capacity(t), weather = weather, night = night, logo = gm.h, wind = wind,
+    ground = ground, kick = kick, banners = banners, greats = greats, colors = { T[gm.h].jersey, T[gm.h].helmet },
+  }
+end
+
+-- What the day's ground does, in a line for the screens before a game: "THIN AIR: KICKS CARRY FURTHER."
+function O.groundLine(tid)
+  local gr = T.GROUND[T[tid].ground]
+  return gr and gr.name .. ": " .. gr.note:upper() or nil
+end
+
+-- The trophy a game is played for, or nil: { k, name, holder, heat }.
+function O.trophy(gm)
+  local k = T.trophyFor(gm.h, gm.a)
+  if not k then return nil end
+  local r = K.rivalry(C, gm.h)
+  return { k = k, name = T.TROPHIES[k].name, holder = r.holder, heat = r.heat }
 end
 
 local function play(gm, home, index)
@@ -265,11 +338,11 @@ local function play(gm, home, index)
   -- the office to the field and back.
   O.versus(gm, scene, function() app.wipe(function() gui.pop() gui.push(M.begin({
     C = C, me = C.team, opp = opp, home = home, playoff = C.phase == "post", qlen = K.qlen(C), diff = diff, ddiff = ddiff, key = key,
-    week = C.week, resume = resume, seed = C.seed + C.year * 100 + C.week,
+    week = C.week, resume = resume, seed = C.seed + C.year * 100 + C.week, trophy = O.trophy(gm),
     done = function(r)
       app.wipe(function()
         gui.pop()
-        local res = { hs = home and r.me or r.opp, as = home and r.opp or r.me, box = r.box, ot = r.ot }
+        local res = { hs = home and r.me or r.opp, as = home and r.opp or r.me, box = r.box, ot = r.ot, star = r.star }
         finish(gm, home, index, res, r.mine, r.theirs)
       end)
     end,
@@ -301,12 +374,13 @@ function O.versus(gm, scene, go)
       leave()
     end
   end
+  local trophy = O.trophy(gm)
   local function side(tid, cx, k, label)
     local t = T[tid]
     gui.logo(tid, cx - 48, 54, 96)
     txt(label, cx, 44, "silver", "center")
     txt(t.city, cx, 154, "white", "center")
-    local scale = math.min(0.8, 132 / retro.displayWidth("gridiron_head", t.name))
+    local scale = math.min(0.8, (trophy and 122 or 132) / retro.displayWidth("gridiron_head", t.name))
     skin.head(t.name, cx, 163, { align = "center", c = "sun", s = scale })
     txt(gm.lines and gm.lines[tid] or L.record(C.teams[tid]), cx, 178, "cream", "center")
     txt(T.identity(tid), cx, 187, "white", "center")
@@ -341,6 +415,12 @@ function O.versus(gm, scene, go)
       skin.plate(132, 88, 50, 2, "sun")
       skin.plate(132, 120, 50, 2, "sun")
       skin.big("VS", retro.W / 2, 104 - 14 * pop, { align = "center", c = "sun", s = pop })
+    end
+    if trophy and t > 0.7 then
+      -- What they are playing for stands between them.
+      local drop = math.exp(-(t - 0.7) * 9) * 30
+      require("gridiron.honours").trophy(trophy.k, retro.W / 2 - 24, 126 - drop, true)
+      txt(trophy.name, retro.W / 2, 36, "sun", "center")
     end
     retro.rect(0, 196, retro.W, 22, "black", 0.72)
     txt((gm.label or O.when()) .. "   " .. T[gm.h].stadium, retro.W / 2, 199, "sun", "center")
@@ -395,11 +475,14 @@ function O.exhibition()
     local diff, ddiff = M.level(e.di, 0), M.defLevel(e.di, 0)
     diff.err = diff.err * 0.75
     local scene = O.conditions(gm)
-    if e.sky > 1 and not T[gm.h].stadium:find("DOME") then scene.weather = ({ "clear", "clear", "rain", "snow" })[e.sky] end
+    if e.sky > 1 and scene.ground ~= "dome" then
+      scene.weather = ({ "clear", "clear", "rain", "snow" })[e.sky]
+      scene.kick = (scene.ground == "altitude" and 1.08 or 1) * (scene.weather == "snow" and (scene.ground == "frost" and 0.9 or 0.95) or 1)
+    end
     F.setScene(scene)
     if scene.weather ~= "clear" then diff.err, ddiff.err = diff.err * 1.15, ddiff.err * 1.15 end
     O.versus(gm, scene, function() app.wipe(function() gui.pop() gui.push(M.begin({
-      C = X, me = e.me, opp = e.opp, home = e.home, qlen = K.QUARTERS[e.qi], diff = diff, ddiff = ddiff, seed = X.seed,
+      C = X, me = e.me, opp = e.opp, home = e.home, qlen = K.QUARTERS[e.qi], diff = diff, ddiff = ddiff, seed = X.seed, trophy = O.trophy(gm),
       done = function(r)
         app.wipe(function()
           gui.pop()
@@ -569,6 +652,159 @@ function O.practice()
   return gui.push(s)
 end
 
+-- Great Moments: the ladder, what each one asks for each medal, and the best medal won so far.
+function O.moments()
+  local X = K.new({ seed = 20270911, coach = "COACH", team = 1 })
+  X.dynOn = false
+  C = X
+  local kept = save.exists("gridiron_moments") and save.load("gridiron_moments") or {}
+  local best = kept.best or {}
+  local by = {}
+  for i = 1, 32 do by[T[i].abbr] = i end
+  local s = { sel = math.min(kept.sel or 1, #Mm.LIST), t = 0 }
+  local function result(mo, medal, r)
+    local sc = { t = 0 }
+    function sc:update(dt) self.t = self.t + dt end
+    function sc:action(a)
+      if (a == "a" or a == "b") and self.t > 0.6 then
+        sfx.play("select")
+        gui.pop()
+      end
+    end
+    function sc:draw()
+      gui.frame("GREAT MOMENTS", mo.name, O.accent(by[mo.me]))
+      local drop = math.exp(-self.t * 7) * math.cos(self.t * 9) * 60
+      skin.head(medal > 0 and Mm.MEDALS[medal] .. "!" or "NOT THIS TIME", retro.W / 2, 34 - drop, { align = "center", c = medal > 0 and "sun" or "coral" })
+      for j = 1, 3 do
+        local x = retro.W / 2 - 54 + (j - 1) * 42
+        Honours.medal(medal >= j and j or 0, x, 64, true)
+      end
+      txt(T[by[mo.me]].abbr .. " " .. r.me .. "   " .. T[by[mo.opp]].abbr .. " " .. r.opp, retro.W / 2, 98, "white", "center")
+      local rows = { { mo.goal, medal >= 1 }, { mo.silver[1], medal >= 2 }, { mo.gold[1], medal >= 3 } }
+      for j, row in ipairs(rows) do
+        local y = 104 + j * 18
+        Honours.medal(row[2] and j or 0, 40, y - 2, false)
+        txt(row[1]:upper(), 58, y, row[2] and "white" or "slate")
+      end
+      if medal > 0 and medal < 3 then txt("THERE IS A BETTER MEDAL TO BE HAD.", retro.W / 2, 184, "cream", "center") end
+      if medal == 0 then txt("THE MOMENT IS STILL THERE. GO AGAIN.", retro.W / 2, 184, "cream", "center") end
+      gui.hints({ { "A", "BACK TO THE LADDER" } })
+    end
+    return gui.push(sc)
+  end
+  local function start()
+    local mo = Mm.LIST[s.sel]
+    local me, opp = by[mo.me], by[mo.opp]
+    kept.sel = s.sel
+    save.store("gridiron_moments", kept)
+    X.team, X.di, X.assist, X.defend = me, mo.level, true, mo.defend or false
+    X.seed, X.week = 20270911 + s.sel, 12
+    dress()
+    local gm = { h = mo.home and me or opp, a = mo.home and opp or me }
+    local scene = O.conditions(gm)
+    scene.weather, scene.night, scene.fill = scene.ground == "dome" and "clear" or (mo.weather or "clear"), mo.night or false, 1
+    scene.kick = (scene.ground == "altitude" and 1.08 or 1) * (scene.weather == "snow" and (scene.ground == "frost" and 0.9 or 0.95) or 1)
+    F.setScene(scene)
+    local diff, ddiff = M.level(mo.level, 0), M.defLevel(mo.level, 0)
+    if scene.weather ~= "clear" then diff.err, ddiff.err = diff.err * 1.15, ddiff.err * 1.15 end
+    app.wipe(function()
+      gui.push(M.begin({
+        C = X, me = me, opp = opp, home = mo.home, qlen = 120, diff = diff, ddiff = ddiff, seed = os.time() % 100000000,
+        moment = mo.set, drive = mo.drive, quick = true, defend = mo.defend, title = mo.name, sub = mo.goal:upper(),
+        done = function(r)
+          app.wipe(function()
+            gui.pop()
+            local medal = Mm.medal(mo, r)
+            if medal > (best[mo.id] or 0) then
+              best[mo.id] = medal
+              kept.best = best
+              save.store("gridiron_moments", kept)
+            end
+            result(mo, medal, r)
+          end)
+        end,
+      }))
+    end)
+  end
+  function s:resume()
+    C = X
+    dress()
+  end
+  function s:update(dt) self.t = self.t + dt end
+  function s:action(a)
+    if a == "up" or a == "down" then
+      self.sel = (self.sel - 1 + (a == "up" and -1 or 1)) % #Mm.LIST + 1
+      sfx.play("move")
+    elseif a == "a" then
+      if not Mm.open(self.sel, best) then return sfx.play("error") end
+      sfx.play("select")
+      start()
+    elseif a == "b" then
+      sfx.play("back")
+      gui.pop()
+    end
+  end
+  function s:draw()
+    local mo = Mm.LIST[self.sel]
+    local me, opp = by[mo.me], by[mo.opp]
+    local n = { 0, 0, 0 }
+    for _, e in ipairs(Mm.LIST) do
+      local b = best[e.id] or 0
+      if b > 0 then n[b] = n[b] + 1 end
+    end
+    gui.frame("GREAT MOMENTS", nil, O.accent(me))
+    -- The medal count so far, in the corner.
+    for j = 3, 1, -1 do
+      local mx = 222 + (3 - j) * 32
+      Honours.medal(j, mx, 6, false)
+      txt(n[j], mx + 14, 8, "white")
+    end
+    for i, e in ipairs(Mm.LIST) do
+      local y = 28 + (i - 1) * 14.5
+      local on = i == self.sel
+      local open = Mm.open(i, best)
+      if on then
+        skin.plate(6, y - 2, 140, 13, skin.colors[1])
+        skin.plate(6, y - 2, 2, 13, skin.colors[2])
+      end
+      Honours.medal(best[e.id] or 0, 10, y - 2, false, open and 1 or 0.4)
+      txt(open and e.name or "LOCKED", 26, y, on and "white" or (open and "cream" or "slate"))
+    end
+    local x = 154
+    retro.rect(x - 4, 28, 1, 176, "steel")
+    if not Mm.open(self.sel, best) then
+      txt("LOCKED", x, 30, "slate")
+      for i, line in ipairs(retro.wrap("Win any medal in the moment before this one to open it.", 156)) do
+        txt(line, x, 44 + (i - 1) * 9, "cream")
+      end
+    else
+      gui.logo(me, x, 28, 32)
+      gui.logo(opp, x + 124, 28, 32)
+      txt("VS", x + 78, 40, "sun", "center")
+      txt(T[me].abbr, x + 40, 34, "white")
+      txt(T[opp].abbr, x + 116, 34, "white", "right")
+      txt(M.DIFFS[mo.level].name .. (mo.defend and "  DEFENCE" or ""), x + 78, 52, "slate", "center")
+      local y = 66
+      for _, line in ipairs(retro.wrap(mo.text, 158)) do
+        txt(line, x, y, "cream")
+        y = y + 9
+      end
+      y = math.max(y + 4, 132)
+      local b = best[mo.id] or 0
+      for j, row in ipairs({ mo.goal, mo.silver[1], mo.gold[1] }) do
+        Honours.medal(b >= j and j or 0, x, y - 2, false)
+        for k, line in ipairs(retro.wrap(row, 140)) do
+          txt(line, x + 16, y, b >= j and "white" or "silver")
+          y = y + 9
+        end
+        y = y + 6
+      end
+    end
+    gui.hints({ { "A", "PLAY IT" }, { "B", "BACK" } })
+  end
+  return gui.push(s)
+end
+
 local function simulate(gm, home, index)
   local res = K.simGame(C, gm, index, C.phase == "post")
   finish(gm, home, index, res, res.stat[home and 1 or 2], res.stat[home and 2 or 1])
@@ -636,8 +872,10 @@ function O.pregame()
       end
     end
     txt("VS", retro.W / 2, 56, "sun", "center")
-    txt(C.focus == 4 and "FILM STUDY: THEIR OFFENCE LOSES A STEP." or K.FOCUS[C.focus].name .. " THIS WEEK", retro.W / 2, 190, "slate", "center")
-    txt(M.DIFFS[C.di].name .. "  " .. K.qlen(C) / 60 .. " MINUTE QUARTERS", retro.W / 2, 200, "slate", "center")
+    local gl = O.groundLine(gm.h)
+    if gl then txt(gl, retro.W / 2, 185, "sky", "center") end
+    txt(C.focus == 4 and "FILM STUDY: THEIR OFFENCE LOSES A STEP." or K.FOCUS[C.focus].name .. " THIS WEEK", retro.W / 2, 195, "slate", "center")
+    txt(M.DIFFS[C.di].name .. "  " .. K.qlen(C) / 60 .. " MINUTE QUARTERS", retro.W / 2, 204, "slate", "center")
     gui.hints({ { "A", resume and "RESUME" or "PLAY" }, { "X", "SIMULATE" }, { "Y", "SCOUT" }, { "B", "BACK" } })
   end
   return gui.push(s)

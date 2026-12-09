@@ -131,6 +131,19 @@ local function make(team, pos, x, y, pl)
     pl = pl,
   }
   for k, v in pairs(P.field(pl, pos)) do p[k] = v end
+  if S.pace then p.spd = p.spd * (S.pace[team] or 1) end
+  if S.grip ~= 0 then
+    if p.sec then p.sec = p.sec - S.grip end
+    if p.cat then p.cat = p.cat - S.grip end
+  end
+  if S.hot[pl.id] then
+    -- Redlining: a step quicker and better at whatever he does.
+    p.hot = true
+    p.spd, p.accel = p.spd * 1.05, p.accel * 1.08
+    for _, k in ipairs({ "acc", "brk", "sec", "cat", "route", "tkl", "shed", "rush", "int", "cov" }) do
+      if p[k] then p[k] = min(99, p[k] + 8) end
+    end
+  end
   S.players[#S.players + 1] = p
   local side = team == "off" and S.off or S.def
   side[#side + 1] = p
@@ -297,6 +310,9 @@ local function reset(play, los, o)
   S.ai, S.flip = o.ai or false, o.flip or false
   -- What the computer's side is known for: its offence when it has the ball, its defence when the coach has.
   S.ostyle, S.dstyle = o.ostyle, o.dstyle
+  -- hot: ids of the players who are redlining. pace: how fast each side moves today, { off =, def = } (1 is the
+  -- usual). grip: points off every ball carrier's hold on the ball and every receiver's hands (mud, frost).
+  S.hot, S.pace, S.grip = o.hot or {}, o.pace, o.grip or 0
   S.aiT, S.aiRead, S.aiPanic, S.aiLook, S.aiHurry = 0, 0, nil, nil, false
   S.breaks = 0
   -- The defender the player steers when his side defends (nil when he only watches), his own wind, and the
@@ -314,6 +330,7 @@ local function reset(play, los, o)
   S.byLabel, S.eligible, S.skill = {}, {}, {}
   S.returning, S.fumbler, S.fumbleBy, S.chaser = false, nil, nil, nil
   S.frames, S.rp, S.tail, S.ticks = {}, nil, 0, 0
+  S.partyT = 0
 end
 
 function S.setup(play, los, o)
@@ -1369,10 +1386,52 @@ local function carryBall()
   end
 end
 
+-- After a touchdown the scorer celebrates one of three ways, by who he is, and the men near him come running:
+-- he takes the ball to the crowd behind the end zone, does a burnout (spins on the spot in his own smoke), or
+-- jumps for joy.
+local function party()
+  local star = S.carrier
+  if not star or star.state == "down" then return false end
+  S.partyT = (S.partyT or 0) + DT
+  local t = S.partyT
+  local kind = star.pl.id % 3
+  local far = star.x > 60 and 1 or -1
+  for i, p in ipairs(S.players) do
+    if p.state ~= "down" then
+      if p == star then
+        if kind == 0 and t < 1.1 then
+          seek(p, far == 1 and 117 or 3, p.y < MID and 2 or WID - 2, 0.75, true)
+          p.pose = nil
+        else
+          steer(p, 0, 0)
+          p.pose = "cheer"
+          p.burn = kind == 1 and t or nil
+          p.move, p.moveT = kind == 1 and t < 1.6 and "spin" or nil, 1
+          p.lift = kind == 2 and abs(math.sin(t * 8)) * 5 or 0
+        end
+      elseif p.team == star.team and dist(p.x, p.y, star.x, star.y) < 32 then
+        local tx, ty = star.x - far * (1.5 + (i % 3)), star.y + ((i % 5) - 2) * 1.4
+        if dist(p.x, p.y, tx, ty) > 1.2 and t < 2.2 then
+          seek(p, tx, ty, 0.85, true)
+        else
+          steer(p, 0, 0)
+          p.pose, p.lift = "cheer", abs(math.sin(t * 7 + i)) * 2.5
+        end
+      else
+        steer(p, 0, 0)
+      end
+    end
+  end
+  return true
+end
+
 local function step()
   if S.phase == "done" then
-    for _, p in ipairs(S.players) do
-      if p.state ~= "down" then steer(p, 0, 0) end
+    local r = S.result
+    if not (r and (r.kind == "td" or r.defTD) and party()) then
+      for _, p in ipairs(S.players) do
+        if p.state ~= "down" then steer(p, 0, 0) end
+      end
     end
     integrate()
     return carryBall()
@@ -1743,6 +1802,20 @@ local function drawPlayer(p)
     retro.color("sun", 0.9)
     love.graphics.ellipse("line", sx, sy, 8 * z, 3.5 * z)
   end
+  if p.hot then
+    -- Redlining: a ring of fire on the grass under him.
+    local k = 0.6 + 0.4 * math.sin(S.time * 11 + p.stride)
+    retro.color("sun", 0.3 + 0.2 * k)
+    love.graphics.ellipse("fill", sx, sy, 10 * z, 4.5 * z)
+    retro.color("red", 0.95)
+    love.graphics.ellipse("line", sx, sy, 10 * z, 4.5 * z)
+    retro.color("sun", 0.6 + 0.4 * k)
+    love.graphics.ellipse("line", sx, sy, 8 * z, 3.5 * z)
+    for i = 0, 6 do
+      local h = (3 + ((floor(S.time * 14) + i * 3) % 5)) * z
+      retro.rect(sx + (i - 3) * 3 * z - z / 2, sy - h + 2 * z, z, h, i % 2 == 0 and "sun" or "red", 0.95)
+    end
+  end
   if p == S.user and S.phase ~= "done" then
     -- The player's defender: a ring on the grass and a marker over his head.
     retro.color("lime", 0.95)
@@ -1755,8 +1828,17 @@ local function drawPlayer(p)
     love.graphics.polygon("fill", sx - 3, hy, sx + 3, hy, sx, hy + 4)
   end
   local face = p.face
-  if p.move == "spin" then face = floor(S.t * 16) % 2 == 0 and 1 or -1 end
-  local x, y = drawBody(p, sx, sy, frameOf(p), face)
+  if p.move == "spin" then face = floor((p.burn and S.time or S.t) * 16) % 2 == 0 and 1 or -1 end
+  if p.burn then
+    -- A burnout: smoke boils up round his feet.
+    for i = 0, 5 do
+      local a = i * 1.05 + S.time * 3
+      local r = (3 + min(p.burn, 1.5) * 5 + (i % 2) * 2) * z
+      retro.color(i % 2 == 0 and "white" or "silver", 0.55)
+      love.graphics.ellipse("fill", sx + math.cos(a) * r, sy - 2 * z + math.sin(a) * r * 0.35 - (i % 3) * 2 * z, (3 + i % 3) * z, (2 + i % 2) * z)
+    end
+  end
+  local x, y = drawBody(p, sx, sy - (p.lift or 0) * z, frameOf(p), face)
   if S.flip then face = -face end
   if p.move == "stiff" then retro.rect(x + face * 7 * z, y - 13 * z, 2 * z, 2 * z, "white") end
 end
@@ -1791,7 +1873,8 @@ end
 record = function()
   if S.phase == "done" then
     S.tail = S.tail + 1
-    if S.tail > 24 then return end
+    -- A touchdown keeps rolling a little longer, for the celebration.
+    if S.tail > ((S.result and S.result.kind == "td") and 50 or 24) then return end
   end
   local b = S.ball
   local h = b.holder
@@ -1844,8 +1927,17 @@ function S.canReplay()
   return S.phase == "done" and #S.frames >= 24
 end
 
-function S.canReplay()
-  return S.phase == "done" and #S.frames >= 24
+-- The film of the play that has just ended, to show again later, or nil when there is too little of it.
+function S.tape()
+  if #S.frames < 24 then return nil end
+  return { frames = S.frames, players = S.players, thrown = S.thrown, returning = S.returning, flip = S.flip, kits = S.kits, play = S.play }
+end
+
+-- Shows a kept film. False when it cannot be shown.
+function S.showTape(tp)
+  S.frames, S.players, S.thrown, S.returning, S.flip, S.kits, S.play = tp.frames, tp.players, tp.thrown, tp.returning, tp.flip, tp.kits, tp.play
+  S.phase, S.rp, S.charge, S.user = "done", nil, nil, nil
+  return S.startReplay()
 end
 
 function S.replaying()

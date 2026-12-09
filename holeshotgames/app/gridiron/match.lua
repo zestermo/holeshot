@@ -16,8 +16,8 @@ local T = require("gridiron.teams")
 local L = require("gridiron.league")
 local P = require("gridiron.players")
 local Kick = require("gridiron.kick")
-local P = require("gridiron.players")
-local Kick = require("gridiron.kick")
+local Mo = require("gridiron.momentum")
+local Honours = require("gridiron.honours")
 
 -- One played match: downs, clock, scoring, the huddle, and the opponent's possessions on the drive screen.
 -- The player's team always attacks right; m.yl is yards from the goal line of the team with the ball.
@@ -161,6 +161,7 @@ function M.begin(o)
   self.pages = book.huddle(o.C and o.C.fav)
   self:setPage(1)
   fx.reset()
+  self.moShown = 0
   local r = o.resume
   if r and r.m then
     self.m, self.box = r.m, {}
@@ -168,6 +169,8 @@ function M.begin(o)
     for _, e in ipairs(r.box or {}) do self.box[e.id] = e.b end
     self.g = love.math.newRandomGenerator(1)
     self.g:setState(r.rs)
+    Mo.start(self.m)
+    self.tapes = {}
     F.snapTo(10 + self.m.yl, MID, 0)
     if r.at == "drive" then
       self:startDrive(r.oppYl)
@@ -186,6 +189,7 @@ function M.begin(o)
       q = 1, clock = 0, me = 0, opp = 0, down = 1, togo = 10, yl = 30, toMe = 0, run = false, conv = false,
       first = "me", ot = false, otN = 0, mine = {}, theirs = {},
     }
+    Mo.start(self.m)
     if self.prac == "defence" then self.duser = max(1, self.duser) end
     F.snapTo(40, MID, 0)
     sfx.play("whistle")
@@ -195,17 +199,51 @@ function M.begin(o)
     self:banner("PRACTICE", "sun", 1.1, function() self:drill() end, o.title)
     return self
   end
+  if o.moment then
+    -- A Great Moment: the match starts where the story does.
+    local st = o.moment
+    self.m = {
+      q = st.q, clock = st.clock, me = st.me, opp = st.opp, down = st.down or 1, togo = min(st.togo or 10, 100 - st.yl), yl = st.yl,
+      toMe = st.to or 0, run = false, conv = false, first = "me", ot = false, otN = 0, mine = {}, theirs = {},
+    }
+    Mo.start(self.m)
+    self.tapes = {}
+    if st.ball == "opp" then self.duser = max(1, self.duser) end
+    F.snapTo(st.ball == "me" and 10 + st.yl or 110 - st.yl, MID, 0)
+    sfx.play("whistle")
+    self.showSim = false
+    self:banner(o.title, "sun", 2.6, function()
+      if st.ball == "me" then
+        self.sels = nil
+        self:setPage(1)
+        return self:toHuddle()
+      end
+      self:startDrive(st.yl, st.down, st.togo)
+    end, o.sub)
+    return self
+  end
   local first = self.g:random(2) == 1 and "me" or "opp"
   self.m = {
     q = 1, clock = self.qlen, me = 0, opp = 0, down = 1, togo = 10, yl = 25, toMe = 3, run = false, conv = false,
     first = first, ot = false, otN = 0, mine = {}, theirs = {},
   }
+  Mo.start(self.m)
   F.snapTo(35, MID, 0)
   sfx.play("whistle")
   self.showSim = false
-  self:banner(first == "me" and "YOU RECEIVE" or self.opp.city .. " RECEIVES", "sun", 2, function()
-    self:begin2(first, "kick")
-  end, (o.home and "AT " or "AWAY AT ") .. (o.home and self.me or self.opp).stadium)
+  self.tapes = {}
+  local toss = function()
+    self:banner(first == "me" and "YOU RECEIVE" or self.opp.city .. " RECEIVES", "sun", 2, function()
+      self:begin2(first, "kick")
+    end, (o.home and "AT " or "AWAY AT ") .. (o.home and self.me or self.opp).stadium)
+  end
+  if o.trophy then
+    -- A trophy game is announced with the trophy itself.
+    self:banner(o.trophy.name, "sun", 3, toss, "HELD BY " .. T[o.trophy.holder].city .. ". THE WINNER TAKES IT HOME.")
+    self.msg.trophy = o.trophy.k
+  else
+    toss()
+  end
   return self
 end
 
@@ -269,6 +307,69 @@ function M:los()
   return self.m.conv and 108 or 10 + self.m.yl
 end
 
+-- Momentum. v > 0 is for the coach's side. When a side gets on a roll the crowd says so.
+function M:swing(v)
+  if self.prac then return end
+  local turn = Mo.swing(self.m, v)
+  if not turn then return end
+  local mine = turn == 1
+  fx.popup((mine and self.me or self.opp).city .. " HAS THE MOMENTUM", retro.W / 2, F.TOP + 22, mine and "lime" or "coral")
+  if mine == (self.o.home == true) then sfx.play("crowd") end
+end
+
+-- A big play by one man. The second in a row sets him off.
+function M:fire(p, mine)
+  if self.prac or not p then return end
+  if Mo.big(self.m, p, mine) then
+    fx.popup(D.last(p) .. " IS REDLINING", retro.W / 2, F.TOP + 34, mine and "sun" or "coral")
+    sfx.play("drum")
+  end
+end
+
+-- The level's numbers bent by momentum, for a play where the coach's side has the ball (mine) or defends.
+function M:tilt(d, mine)
+  local side = self.prac and 0 or Mo.side(self.m)
+  if side == 0 then return d end
+  local t = {}
+  for k, v in pairs(d) do t[k] = v end
+  if mine then
+    t.err, t.tackle = d.err * (side == 1 and 0.88 or 1.1), d.tackle - 0.03 * side
+  else
+    t.err, t.tackle = d.err * (side == 1 and 1.1 or 0.92), d.tackle + 0.03 * side
+    -- A home crowd on its feet makes the visitors' quarterback hurry.
+    if side == 1 and self.o.home then t.err = t.err * 1.06 end
+  end
+  return t
+end
+
+-- The home crowd is on top of the coach's side: away from home, with the other side on a roll. A loud ground
+-- or a roof needs much less to set it off.
+function M:noise()
+  local sc = F.scene
+  if self.prac or self.o.home or self.o.neutral or (sc.fill or 0) < 0.5 then return false end
+  local loud = sc.ground == "loud" or sc.ground == "dome"
+  return Mo.side(self.m, loud and 12 or Mo.EDGE) == -1
+end
+
+-- What the ground does to the two sides today. Returns the pace of each side for S.setup, { off =, def = },
+-- and the points a wet or frozen ball takes off every pair of hands. mine: the coach's side has the ball.
+function M:going(mine)
+  local sc, q = F.scene, self.m.q
+  local late = min(3, q - 1)
+  local base, grip, tired = 1, 0, 1
+  if sc.ground == "fast" and sc.weather == "clear" then base = 1.025 end
+  if sc.weather == "rain" and sc.ground == "mud" then base, grip = base - 0.012 * late, 3 * late end
+  if sc.weather == "snow" then grip = grip + (sc.ground == "frost" and 5 or 3) end
+  if q >= 4 and sc.ground == "heat" then tired = 0.96 elseif q >= 4 and sc.ground == "altitude" then tired = 0.975 end
+  -- How worn the pitch is, for the field to draw.
+  sc.wear = min(1, (q - 1) / 3)
+  local me, they = base, base
+  if not self.o.neutral then
+    if self.o.home then they = they * tired else me = me * tired end
+  end
+  return { off = mine and me or they, def = mine and they or me }, grip
+end
+
 local HROWS = 5 -- plays shown at once in the huddle
 
 -- Turns to a huddle page, coming back to the play last picked on it.
@@ -304,9 +405,10 @@ function M:lineUp(play)
   local m = self.m
   -- The play's dice come from the match's own generator, so a resumed match replays the same snap.
   love.math.setRandomSeed(self.g:random(1, 2000000000))
+  local pace, grip = self:going(true)
   S.setup(play, self:los(), {
-    diff = self.diff, kits = self.kits, down = m.down, togo = m.togo, off = self.mine.lu, def = self.theirs.lu,
-    dstyle = self.opp.def,
+    diff = self:tilt(self.diff, true), kits = self.kits, down = m.down, togo = m.togo, off = self.mine.lu, def = self.theirs.lu,
+    dstyle = self.opp.def, hot = Mo.hot(m), pace = pace, grip = grip,
   })
   self.mode = "presnap"
   sfx.play("select")
@@ -319,7 +421,8 @@ function M:snap()
   if not m.conv and not self.prac then
     -- A flag before the snap: somebody moved early.
     local roll = self.g:random()
-    if roll < 0.011 * self:sloppy() then return self:flag("FALSE START", -5, false, "ON " .. self.me.city) end
+    -- With the crowd roaring nobody can hear the count.
+    if roll < 0.011 * self:sloppy() * (self:noise() and 3 or 1) then return self:flag("FALSE START", -5, false, "ON " .. self.me.city) end
     if roll > 0.988 then return self:flag("OFFSIDE", 5, false, "ON " .. self.opp.city) end
   end
   S.snap()
@@ -373,6 +476,8 @@ end
 function M:endQuarter(n, yl)
   local m = self.m
   local o = self.o
+  -- A Great Moment has no overtime: level at the whistle is not a win.
+  if m.q >= 4 and o.moment then return self:final() end
   if m.q >= 4 then
     if m.me ~= m.opp or (m.q >= 5 and not o.playoff) then return self:final() end
     m.q, m.clock, m.run, m.ot, m.otN, m.toMe = m.q + 1, self.qlen, false, true, 0, 2
@@ -397,6 +502,8 @@ end
 function M:next(n, yl)
   local m = self.m
   if self.prac then return self:drill() end
+  -- A Great Moment of one drive is over when the ball changes hands.
+  if self.o.moment and self.o.drive and (n == "me" or n == "opp") then return self:final() end
   if m.ot and (n == "me" or n == "opp") then
     m.otN = m.otN + 1
     if m.me ~= m.opp and m.otN >= 2 then return self:final() end
@@ -405,14 +512,120 @@ function M:next(n, yl)
   self:begin2(n, yl)
 end
 
+-- Keeps the film of the play that has just ended if it is one of the three best of the match so far.
+-- w: how good it was. cap: what to print under it.
+function M:keep(w, cap)
+  if not self.tapes or self.prac or w < 15 then return end
+  local m = self.m
+  if m.q >= 4 and math.abs(m.me - m.opp) <= 8 then w = w * 1.3 end
+  local tp = S.tape()
+  if not tp then return end
+  tp.w, tp.cap = w, (m.q > 4 and "OT" or "Q" .. m.q) .. "  " .. cap
+  local list = self.tapes
+  list[#list + 1] = tp
+  table.sort(list, function(p, q) return p.w > q.w end)
+  list[4] = nil
+end
+
+-- A player's game in a few lines, from his row of the box score.
+local function gameLines(b)
+  local out = {}
+  if (b.pa or 0) > 0 then
+    out[#out + 1] = (b.pc or 0) .. " OF " .. b.pa .. " FOR " .. (b.py or 0) .. " YARDS" .. ((b.pt or 0) > 0 and ", " .. b.pt .. " TD" or "")
+  end
+  if (b.ra or 0) > 0 and (b.ry or 0) ~= 0 then
+    out[#out + 1] = b.ra .. " RUNS FOR " .. (b.ry or 0) .. ((b.rt or 0) > 0 and ", " .. b.rt .. " TD" or "")
+  end
+  if (b.rc or 0) > 0 then
+    out[#out + 1] = b.rc .. (b.rc == 1 and " CATCH FOR " or " CATCHES FOR ") .. (b.cy or 0) .. ((b.ct or 0) > 0 and ", " .. b.ct .. " TD" or "")
+  end
+  if (b.tk or 0) + (b.sk or 0) + (b.it or 0) > 0 then
+    local parts = {}
+    if (b.tk or 0) > 0 then parts[#parts + 1] = b.tk .. (b.tk == 1 and " TACKLE" or " TACKLES") end
+    if (b.sk or 0) > 0 then parts[#parts + 1] = b.sk .. (b.sk == 1 and " SACK" or " SACKS") end
+    if (b.it or 0) > 0 then parts[#parts + 1] = b.it .. (b.it == 1 and " INTERCEPTION" or " INTERCEPTIONS") end
+    out[#out + 1] = table.concat(parts, ", ")
+  end
+  if (b.fa or 0) > 0 then out[#out + 1] = (b.fm or 0) .. " OF " .. b.fa .. " FIELD GOALS" end
+  return out
+end
+
+M.lines = gameLines
+
+-- The best player on the field today: { p, lines, mine }, or nil when nobody did anything.
+function M:best()
+  local won = self.m.me > self.m.opp and self.o.me or (self.m.opp > self.m.me and self.o.opp or 0)
+  local top, ts
+  for id, b in pairs(self.box) do
+    local p = self.C.players[id]
+    if p and (p.team == self.o.me or p.team == self.o.opp) then
+      local v = (b.py or 0) * 0.04 + (b.pt or 0) * 4 - (b.pi or 0) * 3 + (b.ry or 0) * 0.1 + (b.rt or 0) * 6 + (b.cy or 0) * 0.1
+        + (b.ct or 0) * 6 + (b.tk or 0) * 0.8 + (b.sk or 0) * 3 + (b.it or 0) * 6 + (b.fm or 0) * 2.5 - (b.fl or 0) * 3
+      if p.team == won then v = v * 1.25 end
+      if v > 3 and (not ts or v > ts) then top, ts = { p = p, lines = gameLines(b), mine = p.team == self.o.me, t = 0 }, v end
+    end
+  end
+  return top
+end
+
+-- The player of the game has the field to himself for a moment.
+function M:star(fn)
+  local e = self:best()
+  if not e then return fn() end
+  self.starInfo, self.starFn = e, fn
+  self.mode, self.showSim = "star", false
+  sfx.play("clear")
+end
+
+-- The best plays of the match once more, third best first. B stops the show.
+function M:reel(fn)
+  local list = self.tapes or {}
+  local i = #list
+  local function nextOne()
+    if i < 1 or self.reelStop then
+      self.reelCap, self.reelTag = nil, nil
+      S.stopReplay()
+      return fn()
+    end
+    local tp = list[i]
+    i = i - 1
+    if not S.showTape(tp) then return nextOne() end
+    self.mode, self.afterReplay = "replay", nextOne
+    self.showSim, self.defView, self.kickView = true, false, false
+    self.reelCap, self.reelTag = tp.cap, i == 0 and "PLAY OF THE GAME" or "HIGHLIGHTS"
+  end
+  self.reelStop = false
+  nextOne()
+end
+
+-- The final whistle: the score, the trophy if there was one to play for, the player of the game, the best
+-- plays once more, and then the match hands its result back.
 function M:final()
   local m = self.m
   if self.o.key then save.remove(self.o.key) end
-  self.mode = "final"
   m.mine.yds = (m.mine.pyd or 0) + (m.mine.ryd or 0)
   m.theirs.yds = (m.theirs.pyd or 0) + (m.theirs.ryd or 0)
   sfx.play(m.me > m.opp and "win" or "lose")
-  self.o.done({ me = m.me, opp = m.opp, box = self.box, mine = m.mine, theirs = m.theirs, ot = m.ot })
+  local best = self:best()
+  local out = function()
+    self.mode = "final"
+    self.o.done({ me = m.me, opp = m.opp, box = self.box, mine = m.mine, theirs = m.theirs, ot = m.ot, star = best and best.p.id,
+      clock = m.clock, q = m.q, toMe = m.toMe })
+  end
+  -- A short game (a Great Moment) goes straight back.
+  local show = self.o.quick and out or function() self:star(function() self:reel(out) end) end
+  local t = self.o.trophy
+  if t and m.me ~= m.opp then
+    local to = m.me > m.opp and self.me or self.opp
+    local after = show
+    show = function()
+      sfx.play(to == self.me and "clear" or "lose")
+      self:banner(t.name, "sun", 3.2, after, (t.holder == to.id and "STAYS WITH " or "GOES TO ") .. to.city)
+      self.msg.trophy = t.k
+    end
+  end
+  self.showSim = false
+  self:banner("FINAL", m.me > m.opp and "lime" or (m.me == m.opp and "sun" or "coral"), 2.6, show, self:scoreLine())
 end
 
 local function bump(t, k, n)
@@ -429,13 +642,24 @@ function M:credit(r, gain, td)
     add(box, r.passer, "pa")
     add(box, r.passer, "pi")
     add(box, r.intBy, "it")
+    Mo.cold(self.m, r.passer)
+    self:fire(r.intBy, false)
     return bump(st, "to", 1)
   end
   if r.sack then
     add(box, r.tackler, "sk")
     add(box, r.tackler, "tk")
+    self:fire(r.tackler, false)
     return bump(st, "pyd", gain)
   end
+  if r.passer and r.caught then
+    if gain >= 15 or td then self:fire(r.target, true) end
+    if gain >= 20 or td then self:fire(r.passer, true) end
+  elseif r.carrier and not r.passer then
+    if gain >= 10 or td then self:fire(r.carrier, true) end
+    if gain <= -2 then self:fire(r.tackler, false) end
+  end
+  if r.kind == "fumble" and r.lost then Mo.cold(self.m, r.carrier) end
   if r.passer then
     add(box, r.passer, "pa")
     if r.caught then
@@ -466,6 +690,7 @@ function M:playOver(r)
   local m = self.m
   if self.prac then return self:pracOver(r, false) end
   local n, yl, text, color, sound, sub = "huddle", nil, nil, "white", "whistle", nil
+  Mo.play(m)
   if not m.conv then
     local roll = self.g:random()
     local made = clamp(round(r.spot - 10), 1, 99) - m.yl
@@ -483,6 +708,7 @@ function M:playOver(r)
     m.conv = false
     if r.kind == "td" then
       m.me = m.me + 2
+      self:swing(8)
       text, color, sound = "TWO POINTS!", "lime", "clear"
     else
       text, color = "NO GOOD", "coral"
@@ -491,10 +717,12 @@ function M:playOver(r)
   elseif r.kind == "td" then
     m.me = m.me + 6
     self:credit(r, 100 - m.yl, true)
+    self:swing(30)
     fx.burst(retro.W / 2, 80, "sun", 40, 150)
     fx.flash("white", 0.4)
     sfx.play("clear")
     local who = r.carrier and D.last(r.carrier) or self.me.name
+    self:keep(60 + (100 - m.yl) * 0.6, who .. " SCORES FOR " .. self.me.city)
     return self:banner("TOUCHDOWN!", "lime", 2.2, function()
       local pat = function() self.mode, self.patSel = "pat", 1 end
       if self.sawReplay or self:replays() == "off" then return pat() end
@@ -503,6 +731,7 @@ function M:playOver(r)
   elseif r.kind == "int" or (r.kind == "fumble" and r.lost) then
     sound, color = "lose", "coral"
     self:credit(r, clamp(round(r.spot - 10), 1, 99) - m.yl, false)
+    self:swing(r.defTD and -45 or -30)
     if r.defTD then
       m.opp = m.opp + 6 + (self.g:random() < 0.95 and 1 or 0)
       text, sub, n, yl = r.kind == "int" and "PICK SIX" or "FUMBLE", "RETURNED FOR A TOUCHDOWN", "me", "kick"
@@ -515,6 +744,7 @@ function M:playOver(r)
   elseif r.kind == "safety" then
     m.opp = m.opp + 2
     self:credit(r, -m.yl, false)
+    self:swing(-30)
     text, color, sound, n, yl = "SAFETY", "coral", "lose", "opp", 40
   else
     local spot = r.kind == "incomplete" and m.yl or clamp(round(r.spot - 10), 1, 99)
@@ -524,7 +754,9 @@ function M:playOver(r)
     self.bigGain = self:replays() == "big" and r.kind ~= "fumble" and (g >= 15 and (not r.passer or g >= 20))
     m.yl = spot
     m.run = r.kind == "tackle" or r.kind == "fumble"
+    if g >= 15 then self:swing(g >= 25 and 15 or 10) elseif r.sack then self:swing(-10) end
     if g >= m.togo then
+      self:swing(5)
       m.down, m.togo = 1, min(10, 100 - spot)
       bump(m.mine, "fd", 1)
       text, color, sound, sub = "FIRST DOWN", "sun", "select", gainText(g)
@@ -541,10 +773,17 @@ function M:playOver(r)
       end
       if m.down > 4 then
         n, yl, sub, color, m.run = "opp", 100 - spot, "TURNOVER ON DOWNS", "coral", false
+        self:swing(-18)
       end
     end
   end
   sfx.play(sound)
+  if r.kind == "int" or (r.kind == "fumble" and r.lost) then
+    self:keep(r.defTD and 75 or 45, text .. (sub and " " .. sub or ""))
+  elseif r.carrier and text == "FIRST DOWN" and sub then
+    local g = tonumber(sub:match("%d+")) or 0
+    self:keep(g, D.last(r.carrier) .. ", " .. sub)
+  end
   local go = function() self:next(n, yl) end
   if self.bigGain then
     self.bigGain = nil
@@ -637,10 +876,12 @@ function M:fieldGoal()
     if res.good then
       m.me = m.me + 3
       D.add(self.box, k, "fm")
+      self:swing(10)
       sfx.play("clear")
       self:banner("FIELD GOAL IS GOOD", "lime", 1.6, function() self:next("opp", "kick") end, D.last(k) .. " FROM " .. dist .. " YARDS")
     else
       local yl = max(20, 100 - (m.yl - 7))
+      self:swing(-12)
       sfx.play("lose")
       self:banner("NO GOOD", "coral", 1.6, function() self:next("opp", yl) end, D.last(k) .. " MISSES FROM " .. dist)
     end
@@ -694,6 +935,10 @@ function M:returnOver(r)
   local spot = clamp(round(r.spot - 10), 1, 99)
   if r.kind == "td" then
     m.me = m.me + 6
+    self:swing(35)
+    self:fire(r.carrier, true)
+    self:fire(r.carrier, true)
+    self:keep(95, (r.carrier and D.last(r.carrier) or self.me.name) .. " TAKES THE KICK ALL THE WAY BACK")
     fx.burst(retro.W / 2, 80, "sun", 40, 150)
     fx.flash("white", 0.4)
     sfx.play("clear")
@@ -703,6 +948,7 @@ function M:returnOver(r)
   end
   if r.kind == "fumble" and r.lost then
     sfx.play("lose")
+    self:swing(r.defTD and -45 or -30)
     if r.defTD then
       m.opp = m.opp + 6 + (self.g:random() < 0.95 and 1 or 0)
       return self:banner("FUMBLE", "coral", 1.9, function() self:next("me", "kick") end, self.opp.city .. " FALLS ON IT FOR A TOUCHDOWN")
@@ -755,10 +1001,11 @@ end
 
 -- The opponent's possession. Each play is run on the field with the computer on offence: the coach picks how
 -- his defence lines up, snaps it and watches. X hands the rest of the drive to the play-by-play model.
-function M:startDrive(yl)
+function M:startDrive(yl, down, togo)
   local m = self.m
   m.run = false
   self.dr = D.new(self.theirs, self.mine, yl, self.box, m.theirs)
+  if down then self.dr.down, self.dr.togo = down, min(togo or 10, 100 - yl) end
   self.simDrive = false
   self.driveT, self.driveEnd, self.log, self.shown = 1.2, nil, {}, yl
   self:checkpoint("drive", yl)
@@ -767,7 +1014,7 @@ end
 
 function M:ctx()
   local m = self.m
-  return { q = m.q, clock = m.clock, qlen = self.qlen, lead = m.opp - m.me, playoff = self.o.playoff }
+  return { q = m.q, clock = m.clock, qlen = self.qlen, lead = m.opp - m.me, playoff = self.o.playoff, air = F.scene.kick }
 end
 
 -- What the opponent runs: a pass or a run by the drive model's odds, from the goal-line plays when he is a yard
@@ -811,9 +1058,11 @@ end
 function M:defPreview()
   local d = self.dr
   love.math.setRandomSeed(self.dseed)
+  local pace, grip = self:going(false)
   S.setup(self.oppPlay, 10 + d.yl, {
-    diff = self.ddiff, kits = self.dkits, down = d.down, togo = d.togo, off = self.theirs.lu, def = self.mine.lu,
+    diff = self:tilt(self.ddiff, false), kits = self.dkits, down = d.down, togo = d.togo, off = self.theirs.lu, def = self.mine.lu,
     ai = true, flip = true, call = CALLS[self.call], user = self.duser > 0 and self.duser or nil, ostyle = self.opp.off,
+    hot = Mo.hot(self.m), pace = pace, grip = grip,
   })
 end
 
@@ -829,9 +1078,59 @@ function M:simRest()
   sfx.play("select")
 end
 
+-- What a step of the other side's drive does to the momentum.
+function M:oppSwing(ev)
+  local m = self.m
+  Mo.play(m)
+  if ev.done == "td" then
+    self:swing(-28)
+  elseif ev.done == "fg" then
+    self:swing(-8)
+  elseif ev.defPts == 6 then
+    self:swing(45)
+  elseif ev.defPts == 2 then
+    self:swing(30)
+  elseif ev.done == "int" or ev.done == "fumble" then
+    self:swing(30)
+  elseif ev.done == "downs" then
+    self:swing(20)
+  elseif ev.done == "missfg" then
+    self:swing(12)
+  elseif ev.done then
+    -- A punt, and a quick one is worth more.
+    self:swing(self.dr.plays <= 3 and 12 or 6)
+  elseif ev.kind == "sack" then
+    self:swing(10)
+  elseif ev.kind ~= "flag" then
+    if ev.text and ev.text:find("FIRST DOWN", 1, true) then self:swing(-5) end
+    if (ev.gain or 0) >= 15 then self:swing(-8) end
+  end
+end
+
 function M:defOver(r)
   if self.prac then return self:pracOver(r, true) end
   local ev = D.live(self.dr, r)
+  -- Hot hands on both sides of the ball.
+  local gain, td = ev.gain or 0, ev.done == "td"
+  if ev.done == "int" then
+    Mo.cold(self.m, r.passer)
+    self:fire(r.intBy, true)
+  elseif ev.kind == "sack" then
+    self:fire(r.tackler, true)
+  elseif ev.done == "fumble" then
+    Mo.cold(self.m, r.carrier)
+    self:fire(r.tackler, true)
+  elseif r.passer and r.caught then
+    if gain >= 15 or td then self:fire(r.target, false) end
+    if gain >= 20 or td then self:fire(r.passer, false) end
+  elseif r.carrier and not r.passer then
+    if gain >= 10 or td then self:fire(r.carrier, false) end
+    if gain <= -2 then self:fire(r.tackler, true) end
+  end
+  -- The film of it, if it was something to see.
+  local w = td and 45 + gain * 0.5 or (ev.done == "int" and 60 or (ev.done == "fumble" and 50 or (ev.kind == "sack" and 24 - gain or (ev.done == "downs" and 30 or (gain >= 20 and gain * 0.8 or 0)))))
+  if ev.defPts == 6 then w = w + 30 end
+  self:keep(w, ev.text or "")
   local loss = ev.kind == "sack" and (ev.gain or 0) <= -6
   ev.big = self:replays() == "big" and (ev.done == "int" or ev.done == "fumble" or ev.done == "safety" or loss)
   self:driveEvent(ev)
@@ -845,6 +1144,7 @@ function M:driveEvent(ev)
     return self:oppKick(ev)
   end
   local n, yl, sound, color, text, extra = nil, nil, "whistle", "white", nil, nil
+  self:oppSwing(ev)
   local sub = ev.text and ev.text:gsub("%. TOUCHDOWN$", ""):gsub("%. FIRST DOWN$", ""):gsub("%. SAFETY$", "") or nil
   m.clock = max(0, m.clock - ev.time)
   if ev.kind ~= "flag" and ev.kind ~= "kick" then bump(m.theirs, "plays", 1) end
@@ -910,8 +1210,9 @@ end
 function M:driveStep(quiet)
   local m = self.m
   local d = self.dr
-  local ctx = { q = m.q, clock = m.clock, qlen = self.qlen, lead = m.opp - m.me, playoff = self.o.playoff }
-  local ev = D.step(d, ctx, self.g, self.call, self.diff.opp)
+  local ctx = self:ctx()
+  local ev = D.step(d, ctx, self.g, self.call, self.diff.opp - 0.015 * Mo.side(m))
+  self:oppSwing(ev)
   local text, n, yl, sound = ev.text, nil, nil, "card"
   m.clock = max(0, m.clock - ev.time)
   if ev.kind ~= "flag" and ev.kind ~= "kick" then bump(m.theirs, "plays", 1) end
@@ -1003,6 +1304,13 @@ function M:update(dt)
     local x, y, lead = S.focus()
     F.follow(dt, x, y, lead, S.phase == "pre" and 4 or 5)
     if S.phase == "done" then self:returnOver(S.result) end
+  elseif mode == "star" then
+    self.starInfo.t = self.starInfo.t + dt
+    if self.starInfo.t > 8 and self.starFn then
+      local fn = self.starFn
+      self.starFn = nil
+      fn()
+    end
   elseif mode == "replay" then
     S.update(dt)
     if S.replaying() then
@@ -1116,7 +1424,15 @@ function M:action(a)
     if a == "select" then return self:flipCamera() end
     S.action(a)
   elseif mode == "replay" then
+    if a == "b" and self.reelCap then self.reelStop = true end
     if a == "a" or a == "b" then S.stopReplay() end
+  elseif mode == "star" then
+    if (a == "a" or a == "b") and self.starInfo.t > 0.5 then
+      local fn = self.starFn
+      self.starFn = nil
+      sfx.play("select")
+      fn()
+    end
   elseif mode == "after" then
     if a == "a" and self.msg.t > 0.35 then
       self.wait = 0
@@ -1192,6 +1508,21 @@ local function drawHud(self)
   retro.text(self.opp.abbr, retro.W - 22, 3, { align = "right", c = "white", shadow = true })
   score(m.opp, retro.W - 54, hud.tOpp)
   retro.rect(0, bar, retro.W, 1, "black")
+  if not self.prac and m.mo then
+    -- The momentum needle: a bar that grows from the middle of the board toward the side that has it.
+    self.moShown = self.moShown + (m.mo - self.moShown) * min(1, love.timer.getDelta() * 6)
+    local shown = self.moShown
+    local len = floor(math.abs(shown) / 100 * 56)
+    local roll = math.abs(m.mo) >= Mo.EDGE
+    local c = shown > 0 and (self.me.helmet or "white") or (self.opp.helmet or "white")
+    retro.rect(104, bar - 2, 112, 2, "black", 0.5)
+    retro.rect(159, bar - 3, 2, 3, "silver")
+    if len > 0 then
+      local x = shown > 0 and 160 - len or 160
+      retro.rect(x, bar - 2, len, 2, c)
+      if roll and floor(now * 5) % 2 == 0 then retro.rect(x, bar - 2, len, 1, "white", 0.7) end
+    end
+  end
   retro.text(self.prac and "PRACTICE" or ((m.q > 4 and "OT" or "Q" .. m.q) .. "  " .. clockText(m.clock)), retro.W / 2, 3, { align = "center", c = "sun" })
 
   local line
@@ -1365,17 +1696,30 @@ local function drawHuddle(self)
   else
     local dist = 100 - m.yl + 17
     local mph = Kick.windSpeed(F.scene.wind)
-    note = dist .. " yard try. About " .. round(D.kickChance(dist, self.mine.u.k) * 100) .. " in 100 go through."
+    note = dist .. " yard try. About " .. round(D.kickChance(dist / (F.scene.kick or 1), self.mine.u.k) * 100) .. " in 100 go through."
     if mph >= 6 then note = note .. " Wind " .. mph .. "." end
   end
   for i, line in ipairs(retro.wrap(note, w - 14)) do
     retro.text(line, x + 7, y + 73 + (i - 1) * 9, { c = "cream" })
   end
   -- What the other side's defence is known for, on a tab under the sheet.
+  local ty = y + 106
   if self.opp.def ~= "balanced" then
-    skin.panel(x, y + 106, w, 14, 0.8)
-    retro.text("THEIR D", x + 7, y + 109, { c = "slate" })
-    retro.text(T.DEF[self.opp.def].name, x + w - 9, y + 109, { c = "coral", align = "right" })
+    skin.panel(x, ty, w, 14, 0.8)
+    retro.text("THEIR D", x + 7, ty + 3, { c = "slate" })
+    retro.text(T.DEF[self.opp.def].name, x + w - 9, ty + 3, { c = "coral", align = "right" })
+    ty = ty + 15
+  end
+  local star = not self.prac and Mo.star(self.m, true)
+  if star and self.C.players[star] then
+    skin.panel(x, ty, w, 14, 0.8)
+    retro.text("REDLINING", x + 7, ty + 3, { c = "sun" })
+    retro.text(D.last(self.C.players[star]), x + w - 9, ty + 3, { c = "white", align = "right" })
+    ty = ty + 15
+  end
+  if self:noise() and floor(love.timer.getTime() * 3) % 2 == 0 then
+    skin.plate(x + 3, ty + 1, w - 10, 11, "red")
+    retro.text("CROWD NOISE", x + w / 2, ty + 3, { c = "white", align = "center" })
   end
 end
 
@@ -1384,7 +1728,13 @@ local function drawDefHuddle(self)
   local w, y = 128, 30
   local age = love.timer.getTime() - hud.at
   local x = retro.W - 6 - w + floor(150 * math.exp(-age * 15))
-  skin.panel(x, y, w, 140)
+  local hotOne = not self.prac and Mo.star(self.m, false)
+  hotOne = hotOne and self.C.players[hotOne]
+  skin.panel(x, y, w, hotOne and 150 or 140)
+  if hotOne then
+    retro.text("REDLINING", x + 7, y + 136, { c = "red" })
+    retro.text(hotOne.pos .. " " .. D.last(hotOne), x + w - 9, y + 136, { c = "coral", align = "right" })
+  end
   skin.plate(x + 3, y + 4, w - 10, 12, skin.colors[1])
   retro.text("YOUR DEFENCE", x + w / 2, y + 6, { align = "center", c = "white", shadow = true })
   local want = y + 20 + (self.call - 1) * 10
@@ -1464,7 +1814,8 @@ local function drawBanner(self)
   local big = retro.displayWidth("gridiron_big", msg.text) <= 304
   local fh = big and 30 or 20
   local h = fh + (msg.sub and 20 or 8)
-  local top = floor(74 - h / 2)
+  -- A touchdown's band rides high, clear of the celebration under it.
+  local top = floor((msg.text == "TOUCHDOWN!" and 52 or 74) - h / 2)
   -- The band whips across from the left, then the call slides in on it and settles.
   local reach = retro.W * min(1, t * 7)
   retro.clip(0, top - 3, reach, h + 6)
@@ -1483,6 +1834,40 @@ local function drawBanner(self)
   end
   if msg.sub then
     retro.text(msg.sub, retro.W / 2, top + fh + 7, { align = "center", c = "cream", shadow = true, a = min(1, max(0, t - 0.25) * 6) })
+  end
+  if msg.trophy and t > 0.2 then
+    -- The trophy drops onto a plate under the band and gleams.
+    local drop = math.exp(-(t - 0.2) * 9) * 40
+    local ty = top + h + 10 - drop
+    skin.plate(retro.W / 2 - 34, top + h + 6, 68, 56, "black", 0.7)
+    Honours.trophy(msg.trophy, retro.W / 2 - 24, ty, true)
+    local g = (t * 0.7) % 1
+    if g < 0.25 then retro.rect(retro.W / 2 - 24 + g * 4 * 44, ty + 6, 2, 30, "white", 0.5) end
+  end
+end
+
+-- The player of the game: his club's colours, the man himself and what he did.
+local function drawStar(self)
+  local e = self.starInfo
+  local k = 1 - math.exp(-e.t * 8)
+  retro.rect(0, F.TOP, retro.W, F.VIEW, "black", 0.6 * k)
+  local w, h = 236, 108
+  local x, y = (retro.W - w) / 2, floor(62 + (1 - k) * 90)
+  local club = e.mine and self.me or self.opp
+  skin.panel(x, y, w, h)
+  skin.plate(x + 4, y + 4, w - 12, 18, club.jersey)
+  skin.plate(x + 4, y + 20, w - 12, 2, club.helmet or "white")
+  skin.head("PLAYER OF THE GAME", x + w / 2, y + 4, { align = "center", c = "white", s = 0.6 })
+  gui.logo(club.id, x + 8, y + 30, 48)
+  for i = 0, 5 do
+    local a = e.t * 1.4 + i * 1.047
+    retro.rect(x + 86 + math.cos(a) * 20, y + 62 + math.sin(a) * 9, 2, 2, "sun", 0.8)
+  end
+  S.sketch(x + 86, y + 84, "cheer", 1, e.mine and self.kits.off or self.kits.def, floor(e.t * 6) % 2)
+  retro.text(e.p.name, x + 114, y + 30, { c = "white", shadow = true })
+  retro.text(e.p.pos .. "  " .. club.name, x + 114, y + 41, { c = "silver" })
+  for i = 1, min(3, #e.lines) do
+    retro.text(e.lines[i], x + 114, y + 46 + i * 11, { c = "cream" })
   end
 end
 
@@ -1535,7 +1920,9 @@ function M:draw()
   elseif self.showSim then
     local los = self:los()
     F.draw(self.me, self.opp, los, not m.conv and los + m.togo or nil)
-    S.draw((mode == "huddle" and not self.special) or (mode == "presnap" and self.routes))
+    -- With the home crowd roaring the play art comes and goes.
+    local heard = not (mode == "presnap" and self:noise()) or floor(love.timer.getTime() * 7) % 3 == 0
+    S.draw((mode == "huddle" and not self.special) or (mode == "presnap" and self.routes and heard))
   else
     F.draw(self.me, self.opp)
   end
@@ -1548,6 +1935,15 @@ function M:draw()
     drawPat(self)
   elseif mode == "after" then
     drawBanner(self)
+  elseif mode == "star" then
+    drawStar(self)
+  elseif mode == "replay" and self.reelCap then
+    -- The highlights: film bars, what the play was and which of the three it is.
+    retro.rect(0, F.TOP, retro.W, 13, "black", 0.8)
+    retro.rect(0, F.TOP + F.VIEW - 13, retro.W, 13, "black", 0.8)
+    skin.plate(6, F.TOP + 1, 112, 11, "red")
+    retro.text(self.reelTag, 62, F.TOP + 3, { align = "center", c = "white" })
+    retro.text(self.reelCap, retro.W / 2, F.TOP + F.VIEW - 10, { align = "center", c = "cream" })
   elseif mode == "replay" then
     -- Film bars top and bottom and a tag that blinks.
     retro.rect(0, F.TOP, retro.W, 9, "black", 0.8)

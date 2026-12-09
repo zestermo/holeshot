@@ -292,6 +292,55 @@ local function hurt(C, side, g, mine)
 end
 
 -- Books a result that the drive model or a played match produced. res: hs, as, box.
+-- The old enemies. C.hist.rivals[k] goes with T.TROPHIES[k]: holder (the club that has the trophy), heat (how
+-- much the game means, 10 to 100: close games, overtime and playoff meetings stoke it and a year lets it cool),
+-- wa and wb (games each club has won in this career) and year (when the trophy last changed hands or was kept).
+-- Returns the record, k and the T.TROPHIES row for a club's rivalry.
+function K.rivalry(C, tid)
+  local h = C.hist
+  if not h.rivals then
+    h.rivals = {}
+    local g = love.math.newRandomGenerator((C.seed or 1) + 4273)
+    for k, row in ipairs(T.TROPHIES) do
+      h.rivals[k] = { holder = g:random(2) == 1 and row.a or row.b, heat = 30 + g:random(0, 30), wa = 0, wb = 0 }
+    end
+  end
+  local k = T[tid].trophy
+  return h.rivals[k], k, T.TROPHIES[k]
+end
+
+-- Books a game between old enemies: the winner takes the trophy home. gm.trophy says what happened to it.
+local function rivalGame(C, gm, playoff)
+  local k = T.trophyFor(gm.h, gm.a)
+  if not k then return end
+  local r, _, row = K.rivalry(C, gm.h)
+  local margin = math.abs(gm.hs - gm.as)
+  -- Close games stoke it, a rout lets the air out, and a season apart cools it (K.startSeason).
+  r.heat = max(10, min(100, r.heat + (margin <= 7 and 7 or (margin >= 17 and -2 or 1)) + (gm.ot and 5 or 0) + (playoff and 18 or 0)))
+  if gm.hs == gm.as then return end
+  local won = gm.hs > gm.as and gm.h or gm.a
+  if won == row.a then r.wa = r.wa + 1 else r.wb = r.wb + 1 end
+  local moved = r.holder ~= won
+  r.holder, r.year = won, C.year
+  gm.trophy = { k = k, to = won, moved = moved }
+  if gm.h == C.team or gm.a == C.team then
+    -- It matters to the town and to the dressing room, and more the hotter the rivalry.
+    local t = C.teams[C.team]
+    local k2 = 1 + r.heat / 100
+    local mine = won == C.team
+    t.fans = max(10, min(100, t.fans + (mine and 1.5 or -1) * k2))
+    for _, p in ipairs(L.roster(C, C.team)) do p.mor = max(5, min(99, p.mor + (mine and 3 or -2))) end
+    local other = T[C.team].rival
+    if mine then
+      L.news(C, row.name .. (moved and " COMES HOME. " or " STAYS PUT. ") .. T[C.team].city .. " BEAT " .. T[other].city .. ".")
+    else
+      L.news(C, row.name .. (moved and " IS GONE. " or " STAYS AWAY. ") .. T[other].city .. " HAVE IT.")
+    end
+  elseif moved and r.heat >= 50 then
+    L.news(C, row.name .. " GOES TO " .. T[won].city .. ".")
+  end
+end
+
 function K.book(C, gm, res, home, away, g, playoff)
   merge(C, res.box)
   played(C, home)
@@ -300,6 +349,7 @@ function K.book(C, gm, res, home, away, g, playoff)
   hurt(C, home, g, home.tid == C.team)
   hurt(C, away, g, away.tid == C.team)
   gm.ot = res.ot or nil
+  rivalGame(C, gm, playoff)
 end
 
 function K.qlen(C)
@@ -910,8 +960,16 @@ function K.keepChance(p)
 end
 
 -- Begins the offseason: everyone ages and develops, some retire, contracts run down, and a draft class appears.
+-- How big a career was, for the Hall of Fame: awards count most, then what he piled up in this career's seasons.
+local function fame(p)
+  local c = p.ca or {}
+  return (p.aw or 0) * 25 + (p.pg or 0) * 3 + (c.py or 0) / 400 + (c.pt or 0) * 0.5 + (c.ry or 0) / 120 + (c.rt or 0) * 0.8
+    + (c.cy or 0) / 120 + (c.ct or 0) * 0.8 + (c.tk or 0) / 12 + (c.sk or 0) * 1.2 + (c.it or 0) * 2
+end
+
 function K.startOffseason(C)
   local g = L.g
+  local leaving = {}
   local t = C.teams[C.team]
   local off = { stage = 1, retired = {}, changes = {}, expiring = {}, left = {} }
   C.off = off
@@ -925,6 +983,7 @@ function K.startOffseason(C)
     if not p.gone and p.team >= 0 then
       local mine = p.team == C.team
       if P.retires(p, g) then
+        leaving[#leaving + 1] = { p = p, f = fame(p), team = p.team }
         if mine then off.retired[#off.retired + 1] = { name = p.name, pos = p.pos, age = p.age, ovr = P.overall(p), ca = p.ca, aw = p.aw } end
         if mine and ((p.aw or 0) > 0 or P.overall(p) >= 84) then
           C.hist.museum[#C.hist.museum + 1] = { kind = "jersey", name = p.name, pos = p.pos, year = C.year, ca = p.ca, id = p.id, age = p.age }
@@ -957,6 +1016,19 @@ function K.startOffseason(C)
     end
   end
   table.sort(off.changes, function(a, b) return (a.to - a.from) > (b.to - b.from) end)
+  -- The Hall of Fame takes the one or two biggest careers that ended this year, from any club.
+  table.sort(leaving, function(a, b) return a.f > b.f end)
+  local hall = C.hist.hall or {}
+  C.hist.hall = hall
+  for i = 1, min(2, #leaving) do
+    local e = leaving[i]
+    if e.f >= 70 then
+      local p = e.p
+      hall[#hall + 1] = { name = p.name, pos = p.pos, team = e.team > 0 and e.team or (p.was or 0), year = C.year, aw = p.aw or 0, ca = p.ca, id = p.id, age = p.age }
+      L.news(C, p.name .. " RETIRES AND GOES INTO THE HALL OF FAME.")
+    end
+  end
+  while #hall > 40 do table.remove(hall, 1) end
 
   C.year = C.year + 1
   C.draft = { pool = draftClass(C), order = order, pick = 1, mine = {} }
@@ -1152,6 +1224,9 @@ function K.startSeason(C)
   C.off, C.draft = nil, nil
   C.teams[C.team].depth = C.teams[C.team].depth
   L.newSeason(C)
+  -- A year takes some of the heat out of every rivalry.
+  K.rivalry(C, C.team)
+  for _, r in ipairs(C.hist.rivals) do r.heat = max(10, floor(r.heat * 0.82)) end
   L.news(C, "THE " .. C.year .. " SEASON BEGINS.")
 end
 

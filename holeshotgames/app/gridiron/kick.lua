@@ -28,7 +28,8 @@ local STEP = 1 / 120
 
 -- How far a kicker of this power can reach, in yards.
 function Kick.range(pow)
-  return floor(44 + (pow or 70) * 0.2)
+  -- The day's scene stretches it in thin air and shortens it with a frozen ball.
+  return floor((44 + (pow or 70) * 0.2) * (F.scene.kick or 1))
 end
 
 -- Half-width of the good part of the bar, as a share of half the bar.
@@ -117,7 +118,7 @@ function Kick.open(o)
   local kind = o.kind
   local punt = kind == "punt" or kind == "kickoff"
   local s = { overlay = true, t = 0, state = o.auto and "set" or "aim", aim = 0, power = 0, strike = -1, dir = 1, sweeps = 0 }
-  local chance = kind == "pat" and D.patChance(o.acc) or (punt and 1 or D.kickChance(o.dist, o.acc))
+  local chance = kind == "pat" and D.patChance(o.acc) or (punt and 1 or D.kickChance(o.dist / (F.scene.kick or 1), o.acc))
   local hw = Kick.window(chance, o.assist)
   local reach = Kick.range(o.pow)
   local pace = PACE[o.level or 2] or 1

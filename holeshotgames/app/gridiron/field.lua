@@ -12,20 +12,24 @@ local F = { PX = 6, PY = 4, PZ = 5, LEN = 120, WID = 53.33, TOP = 24, VIEW = 192
 F.MID = F.WID / 2
 
 local cam = { x = 0, y = 0, want = 1 }
-local floor = math.floor
+local floor, max = math.floor, math.max
 local TURF_A, TURF_B = retro.pal.green, retro.mix("green", "lime", 0.16)
 local APRON = retro.mix("green", "black", 0.45)
 local CROWD = { "red", "sun", "sky", "white", "coral", "silver", "pink", "lime" }
 
 -- What the ground looks like today. tier is the stadium level (1..5), fill the share of seats taken (0..1),
 -- weather "clear", "rain" or "snow", night true for a game under lights, logo the home club's id or nil,
--- wind { x, y } in miles an hour as the screen shows it (x toward the right end, y toward the near sideline).
+-- wind { x, y } in miles an hour as the screen shows it (x toward the right end, y toward the near sideline),
+-- ground the home ground's trait (a key of T.GROUND) or nil, kick how far a kick carries today (1 is usual),
+-- wear how cut up the pitch is (0 at kickoff to 1 late on; the match sets it), banners the years the home club
+-- won the title, greats the names on its ring of honour, colors { jersey, helmet } of the home club.
 F.scene = { tier = 3, fill = 0.8, weather = "clear", night = false, wind = { x = 0, y = 0 } }
 
 function F.setScene(o)
   o = o or {}
   F.scene = { tier = o.tier or 3, fill = o.fill or 0.8, weather = o.weather or "clear", night = o.night or false, logo = o.logo,
-    wind = o.wind or { x = 0, y = 0 } }
+    wind = o.wind or { x = 0, y = 0 }, ground = o.ground, kick = o.kick or 1, wear = 0, banners = o.banners, greats = o.greats,
+    colors = o.colors }
 end
 
 -- The wide camera paints the 32-pixel badge at midfield; closer in, the 48-pixel one, shrunk while the camera
@@ -155,6 +159,35 @@ function F.draw(left, right, los, gain)
       end
     end
     retro.rect(0, wall + 12 * z, retro.W, 2 * z, "night")
+    -- Over the front wall: a pennant for each title the home club has won, and beside them the names on its
+    -- ring of honour.
+    local col = sc.colors or { "wine", "sun" }
+    local nb = sc.banners and #sc.banners or 0
+    for i = max(1, nb - 5), nb do
+      local bx = floor(F.sx(63 + (i - max(1, nb - 5)) * 3.2))
+      local by, bw, bh = floor(wall + 4 * z), floor(15 * z), floor(10 * z)
+      if bx > -bw and bx < retro.W then
+        retro.rect(bx - 1, by - 1, bw + 2, bh + 2, "black", 0.6)
+        retro.rect(bx, by, bw, bh, col[1])
+        retro.rect(bx, by, bw, floor(2 * z), col[2])
+        retro.rect(bx + floor(bw / 2) - 1, by + bh, 2, floor(2 * z), col[2])
+        retro.text(string.format("%02d", sc.banners[i] % 100), bx + bw / 2 + 1, by + bh / 2 - 2, { align = "center", c = "white", shadow = true })
+      end
+    end
+    local ng = sc.greats and #sc.greats or 0
+    local gx = 58
+    for i = max(1, ng - 3), ng do
+      local name = sc.greats[i]
+      local pw = #name * 6 + 6
+      local px, py = floor(F.sx(gx) - pw), floor(wall + 5 * z)
+      gx = gx - (pw + 4) / F.PX
+      if px > -pw and px < retro.W then
+        retro.rect(px - 1, py - 1, pw + 2, 11, "black", 0.6)
+        retro.rect(px, py, pw, 9, "night")
+        retro.rect(px, py + 8, pw, 1, "gold")
+        retro.text(name, px + 3, py + 1, { c = "gold" })
+      end
+    end
   end
 
   -- Band edges are cut on whole pixels so no seam shows while the camera is moving in or out.
@@ -167,6 +200,23 @@ function F.draw(left, right, los, gain)
   endZone(0, left)
   endZone(110, right)
   if sc.logo then midfieldLogo(sc.logo) end
+  local wear = sc.wear or 0
+  if sc.weather == "snow" then
+    -- Snow settles as the game goes on.
+    retro.dither(F.sx(0), top, F.LEN * F.PX, h, "white", 0.12 + 0.3 * wear)
+  elseif sc.weather == "rain" and sc.ground == "mud" then
+    -- A heavy pitch cuts up between the hashes, a little more each quarter.
+    local mudA, mudB = retro.mix("bark", "green", 0.25), retro.mix("brown", "green", 0.15)
+    for i = 1, floor(5 + 30 * wear) do
+      local mx, my = 22 + hash(i * 3.1) * 76, F.MID + (hash(i * 7.7) - 0.5) * (14 + 12 * wear)
+      local rx, ry = (1.2 + hash(i * 1.9) * 2.4) * F.PX, (0.8 + hash(i * 5.3) * 1.4) * F.PY
+      local sx, sy = F.sx(mx), F.sy(my)
+      if sx > -rx and sx < retro.W + rx then
+        retro.color(i % 3 == 0 and mudB or mudA, 0.75)
+        love.graphics.ellipse("fill", floor(sx), floor(sy), rx, ry)
+      end
+    end
+  end
 
   local y1, y2 = F.sy(20), F.sy(33.33)
   local edge, num = floor(2 * z), z > 1.2 and 3 or 2
@@ -206,6 +256,8 @@ function F.drawWeather()
   local sc = F.scene
   local t = love.timer.getTime()
   if sc.night then retro.rect(0, F.TOP, retro.W, F.VIEW, "navy", 0.16) end
+  -- A furnace in daylight: everything is a little bleached.
+  if sc.ground == "heat" and not sc.night and sc.weather == "clear" then retro.rect(0, F.TOP, retro.W, F.VIEW, "sun", 0.06) end
   if sc.weather == "rain" then
     retro.rect(0, F.TOP, retro.W, F.VIEW, "steel", 0.1)
     for i = 1, 46 do

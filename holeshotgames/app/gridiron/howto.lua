@@ -390,10 +390,20 @@ return {
     },
   },
   {
+    title = "THE BIG GAME",
+    text = {
+      "The bar under the clock is momentum. Big plays push it your way and turnovers push it back. A side on a roll throws straighter and tackles surer.",
+      "Two big plays in a row and a man is redlining: a ring of fire under him and a step quicker for a few snaps. Theirs can too, so cover him.",
+      "Away from home with the crowd against you, the play art flickers before the snap and your line jumps early.",
+      "Every ground has its way: thin air, wind, mud, frost, heat, noise. The game-day screen says which.",
+      "Each club has an old enemy, and a trophy the winner takes home.",
+    },
+  },
+  {
     title = "THE CLUB",
     text = {
       "Take over a club or found your own, with its name, emblem and kit. You run it between games and play its matches.",
-      "The careers screen also has Exhibition, one game between any two clubs, and the Practice Field: any drill, with no clock and no score.",
+      "The careers screen also has Great Moments, famous finishes to play for medals; Exhibition, one game between any two clubs; and the Practice Field.",
       "Every club is known for something: a ground game, the deep ball, a pass rush, ball hawks. Scouting says what, and how to play against it.",
       "Fourth down: the Special page of the huddle has the punt and the field goal.",
       "Big plays are replayed, and Y on a result shows it again.",
