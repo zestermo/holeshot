@@ -182,7 +182,7 @@ local function lifeDraw(game, m)
   local function row(label, value, color, lead)
     retro.text(label, x + 14, ly, { c = lead and paper.ink or paper.faded })
     retro.text(value, x + w - 14, ly, { c = color or paper.ink, align = "right" })
-    ly = ly + 11
+    ly = ly + 10
   end
   local function grade(v)
     return v < 0.5 and paper.bad or v >= 0.8 and paper.good or paper.ink
@@ -193,6 +193,7 @@ local function lifeDraw(game, m)
   row("  Well water in reach", percent(s.waterScore))
   row("  A healer in reach", percent(s.nearCare / pop))
   row("  Tended by the healers", percent(s.tended))
+  row("  Living in smoke", percent(s.smoked), s.smoked >= 0.1 and paper.bad or nil)
   row("  Fit for work", percent(1 - D.HEALTH_WORK * (1 - s.health)))
   ly = ly + 4
   paper.line(x + 12, ly - 3, w - 24)
@@ -205,8 +206,10 @@ local function lifeDraw(game, m)
   row("  The watch in reach", percent(s.nearGuard / pop))
   row("  Guarded", percent(s.guarded))
   row("  Lost to thieves", "-" .. round(s.theft * turn) .. " gold a turn", s.theft * turn >= 1 and paper.bad or nil)
-  ly = ly + 3
-  retro.text("Y on the map shows who is in reach.", x + 14, ly, { c = paper.note or paper.faded })
+  ly = ly + 4
+  paper.line(x + 12, ly - 3, w - 24)
+  row("Land value", percent(s.value), grade(s.value), true)
+  row("  Taxes for it", signed(round(D.VALUE_TAX * (s.value - 0.5) * 100)) .. "%")
   hud.hints({ { "A", "Stores" }, { "B", "Back" } }, x + w - 12, y + h - 14, "right", paper.ink)
   paper.close()
 end
@@ -328,6 +331,8 @@ function P.inspect(game, x, y)
         add("Out of reach: " .. table.concat(out, ", ") .. ".", "sun")
       end
     end
+    local worth, smoky = w:value(i), w.reach.smoke[i] > 0
+    add("Land value " .. percent(worth) .. (smoky and ", in smoke." or "."), smoky and "coral" or worth >= D.TOWNHOUSE_VALUE and "lime" or nil)
     if b.build > 0 then
       add("Growing: " .. b.build .. " ticks to go.", "sun")
     elseif b.level < #D.HOUSE then
@@ -339,6 +344,10 @@ function P.inspect(game, x, y)
         add("Needs a happier town to grow: " .. percent(D.UPGRADE_HAPPY[b.level]) .. ".", "sun")
       elseif b.level == 2 and (c.stock.timber < D.HOUSE_NEEDS.timber or c.stock.stone < D.HOUSE_NEEDS.stone) then
         add("Needs " .. D.HOUSE_NEEDS.timber .. " timber and " .. D.HOUSE_NEEDS.stone .. " stone in the stores to grow.", "sun")
+      elseif b.level == 3 and worth < D.TOWNHOUSE_VALUE then
+        add("Needs land value " .. percent(D.TOWNHOUSE_VALUE) .. " to grow into a townhouse.", "sun")
+      elseif b.level == 3 and (c.stock.stone < D.TOWNHOUSE_NEEDS.stone or c.stock.wares < D.TOWNHOUSE_NEEDS.wares) then
+        add("Needs " .. D.TOWNHOUSE_NEEDS.stone .. " stone and " .. D.TOWNHOUSE_NEEDS.wares .. " wares in the stores to grow.", "sun")
       else
         add("Ready to grow.", "lime")
       end
@@ -406,6 +415,7 @@ function P.inspect(game, x, y)
       add("Join it to a road that reaches the hall.", "sun")
     end
   elseif w.zone[i] == D.RES then
+    add("Land value " .. percent(w:value(i)) .. (w.reach.smoke[i] > 0 and ", in smoke." or "."), w.reach.smoke[i] > 0 and "coral" or nil)
     if w.access[i] > D.RES_REACH then
       add("Needs a linked road within " .. D.RES_REACH .. " tiles.", "coral")
     elseif s.fed < 0.8 then

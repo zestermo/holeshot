@@ -618,6 +618,8 @@ function G:overlayLine()
   if o.id == "water" then return "Water: " .. pc(s.covered / pop) .. " of people have a well" end
   if o.id == "care" then return "Healers: " .. pc(s.nearCare / pop) .. " in reach, " .. pc(s.tended) .. " tended" end
   if o.id == "school" then return "Schools: " .. pc(s.nearSchool / pop) .. " in reach, " .. pc(s.taught) .. " taught" end
+  if o.id == "smoke" then return "Smoke: " .. pc(s.smoked) .. " of people live in it" end
+  if o.id == "value" then return "Land value: " .. pc(s.value) .. ". Townhouses need " .. pc(D.TOWNHOUSE_VALUE) end
   return "Watch: " .. pc(s.nearGuard / pop) .. " in reach, " .. pc(s.guarded) .. " guarded"
 end
 
@@ -880,17 +882,32 @@ function G:drawOverlays()
   local o = self.overlay and D.MAPS[self.overlay]
   if o then
     -- The ground in reach is washed pale; homes show green in reach and red out of it; the buildings that give it ring.
+    -- Smoke is the other way about: red in it. Land value colours homes and empty housing plots by what they are worth.
     local map = w.reach[o.id]
+    local function worth(i)
+      local v = w:value(i)
+      return v >= D.TOWNHOUSE_VALUE and "lime" or v >= 0.4 and "sun" or "red"
+    end
     for i = 1, D.N * D.N do
-      if map[i] > 0 and not w.at[i] then
-        local x, y = World.xy(i)
-        view.tint(x, y, "white", 0.16)
+      if not w.at[i] then
+        if map and map[i] > 0 then
+          local x, y = World.xy(i)
+          view.tint(x, y, o.bad and "bark" or "white", o.bad and 0.3 or 0.16)
+        elseif o.value and w.zone[i] == D.RES then
+          local x, y = World.xy(i)
+          view.tint(x, y, worth(i), 0.35)
+        end
       end
     end
     for _, b in ipairs(w.list) do
       if b.kind == "house" and b.level >= 1 then
-        local ok = map[World.idx(b.x, b.y)] > 0
-        view.tint(b.x, b.y, ok and "lime" or "red", ok and 0.5 or 0.5 + 0.25 * math.sin(t * 5))
+        local i = World.idx(b.x, b.y)
+        if o.value then
+          view.tint(b.x, b.y, worth(i), 0.55)
+        else
+          local ok = (map[i] > 0) ~= (o.bad == true)
+          view.tint(b.x, b.y, ok and "lime" or "red", ok and 0.5 or 0.5 + 0.25 * math.sin(t * 5))
+        end
       elseif D.REACH[b.kind] == o.id and b.level >= 1 then
         for dy = 0, b.h - 1 do
           for dx = 0, b.w - 1 do view.tint(b.x + dx, b.y + dy, "sun", 0.55) end

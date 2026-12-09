@@ -46,6 +46,7 @@ local function newStat()
     -- Residents with a healer, a school and a guard in reach; the share each can take; and what that makes the town.
     nearCare = 0, nearSchool = 0, nearGuard = 0, tended = 0, taught = 0, guarded = 1,
     health = D.HEALTH_BASE + D.HEALTH_WATER * 0.5, learning = 0, safety = 1, taxes = 0, theft = 0,
+    value = 0.5, smoked = 0,   -- the average land value where people live, and the share of them living in smoke
   }
 end
 
@@ -123,7 +124,7 @@ local function serve(c)
   s.tended = pop > 0 and min(1, min(s.nearCare, power("healer") * D.BUILD.healer.serves) / pop) or 0
   s.taught = pop > 0 and min(1, min(s.nearSchool, power("school") * D.BUILD.school.serves) / pop) or 0
   s.guarded = pop > 0 and min(1, min(s.nearGuard, guards) / pop) or 1
-  s.health = D.HEALTH_BASE + D.HEALTH_WATER * water + D.HEALTH_CARE * s.tended
+  s.health = max(0, D.HEALTH_BASE + D.HEALTH_WATER * water + D.HEALTH_CARE * s.tended - D.HEALTH_SMOKE * s.smoked)
   s.learning = s.taught
   s.safety = D.SAFE_BASE + (1 - D.SAFE_BASE) * s.guarded
   s.muster = floor(power("barracks") * D.BUILD.barracks.muster + 0.01)
@@ -147,8 +148,9 @@ function S.survey(w, c)
   local count, pending = s.count, s.pending
   for k in pairs(count) do count[k], pending[k] = 0, 0 end
   local cover = w.cover
-  local care, school, guard = w.reach.care, w.reach.school, w.reach.guard
+  local care, school, guard, smoke = w.reach.care, w.reach.school, w.reach.guard, w.reach.smoke
   local nearCare, nearSchool, nearGuard = 0, 0, 0
+  local inSmoke, worth, worthHomes = 0, 0, 0
   for _, b in ipairs(w.list) do
     local def = D.BUILD[b.kind]
     if b.kind == "house" then
@@ -164,6 +166,9 @@ function S.survey(w, c)
         if care[i] > 0 then nearCare = nearCare + b.pop end
         if school[i] > 0 then nearSchool = nearSchool + b.pop end
         if guard[i] > 0 then nearGuard = nearGuard + b.pop end
+        if smoke[i] > 0 then inSmoke = inSmoke + b.pop end
+        local v = w:value(i)
+        worth, worthHomes = worth + v * b.pop, worthHomes + v
       else
         pendingCap = pendingCap + D.HOUSE[1].cap
       end
@@ -215,6 +220,8 @@ function S.survey(w, c)
   s.upkeep = (upkeep + w.roadCount * D.ROAD_UPKEEP) * (1 - bonus.upkeep) + pop * D.SERVICES
   if c.governed then s.upkeep = s.upkeep + D.GOV_WAGE + pop * D.GOV_WAGE_HEAD end
   s.nearCare, s.nearSchool, s.nearGuard = nearCare, nearSchool, nearGuard
+  s.smoked = pop > 0 and inSmoke / pop or 0
+  s.value = pop > 0 and worth / pop or homes > 0 and worthHomes / homes or 0.5
   s.taxScore = 1 - c.tax / D.TAX_MAX
   -- Health decides who can work, and who works decides how well the healers are staffed: so it is worked out
   -- twice, first as if everyone were well. The same town always comes to the same numbers.
@@ -253,7 +260,9 @@ local function pickPlot(w, rng, z, reach, ok)
     if zone[i] == z and not at[i] and access[i] <= reach and (not ok or ok(i)) then
       local weight = 1 + (reach - access[i]) * 2
       if z == D.RES then
+        -- Settlers take the best land first.
         if cover[i] > 0 then weight = weight + 2 end
+        weight = weight + w:value(i) * 4
       elseif z == D.FARM then
         weight = weight + max(0, 6 - wd[i]) * 0.5
       end
@@ -264,10 +273,9 @@ local function pickPlot(w, rng, z, reach, ok)
   return pick
 end
 
--- How many of each works a town wants beside the others: three camps for every two mines and workshops, and a
--- quarry now and then.
+-- How many of each works a town wants beside the others: three camps for every two mines, quarries and workshops.
 local WORKS = { "camp", "mine", "quarry", "works" }
-local SHARE = { camp = 1.5, mine = 1, quarry = 0.5, works = 1 }
+local SHARE = { camp = 1.5, mine = 1, quarry = 1, works = 1 }
 
 -- Craftsmen raise what the town has least of, on a works plot that suits it: a camp by woods, a quarry or a mine
 -- by rock, a workshop anywhere once timber and ore are coming in.
@@ -348,6 +356,9 @@ local function develop(w, c, rng)
   -- A cottage grows into a house only with timber and stone in the stores.
   local stock, needs = c.stock, D.HOUSE_NEEDS
   local supplied = stock.timber >= needs.timber and stock.stone >= needs.stone
+  -- A house grows into a townhouse only on good land, with stone and wares in the stores.
+  local fine = D.TOWNHOUSE_NEEDS
+  local furnished = stock.stone >= fine.stone and stock.wares >= fine.wares
   s.wantsStock = false
   local pick, count = nil, 0
   for _, b in ipairs(w.list) do
@@ -355,6 +366,8 @@ local function develop(w, c, rng)
       and b.pop >= D.HOUSE[b.level].cap and c.happy >= D.UPGRADE_HAPPY[b.level] and w.cover[W.idx(b.x, b.y)] > 0 then
       if b.level == 2 and not supplied then
         s.wantsStock = true
+      elseif b.level == 3 and (not furnished or w:value(W.idx(b.x, b.y)) < D.TOWNHOUSE_VALUE) then
+        -- waits
       else
         count = count + 1
         if rng:random(count) == 1 then pick = b end
@@ -364,6 +377,8 @@ local function develop(w, c, rng)
   if pick then
     if pick.level == 2 then
       stock.timber, stock.stone = stock.timber - needs.timber, stock.stone - needs.stone
+    elseif pick.level == 3 then
+      stock.stone, stock.wares = stock.stone - fine.stone, stock.wares - fine.wares
     end
     pick.build = D.UPGRADE_TICKS
     log.upgrades = log.upgrades + 1
@@ -443,7 +458,7 @@ function S.tick(w, c, rng, done)
   s.short = want > 0 and wrought < want * 0.5
 
   -- Gold: wage taxes, shop sales and sold surplus in, upkeep out. The treasury never goes below zero.
-  local due = s.employed * D.TAX_PER_WORKER * c.tax * (1 + bonus.tax)
+  local due = s.employed * D.TAX_PER_WORKER * c.tax * (1 + bonus.tax) * (1 + D.VALUE_TAX * (s.value - 0.5))
   local taxes = due * (1 - D.THEFT * (1 - s.safety))   -- thieves take their share where no one keeps watch
   s.taxes, s.theft = taxes, due - taxes
   local upkeep = s.upkeep / D.TURN_TICKS

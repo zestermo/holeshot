@@ -236,10 +236,10 @@ function W:refresh()
     self.cov = false
     -- One map for each thing a home can be in reach of: how many finished buildings of that sort reach each tile.
     local reach = {}
-    for _, m in ipairs(D.MAPS) do
+    for _, id in ipairs(D.REACH_IDS) do
       local t = {}
       for i = 1, NN do t[i] = 0 end
-      reach[m.id] = t
+      reach[id] = t
     end
     for _, b in ipairs(self.list) do
       local id = D.REACH[b.kind]
@@ -258,6 +258,39 @@ function W:refresh()
     self.reach = reach
     self.cover = reach.water
   end
+  if self.scn or not self.scenic then
+    -- Which tiles have open water or woods close by. Only felling trees changes it.
+    self.scn = false
+    local scenic, terrain, r = {}, self.terrain, D.SCENE_NEAR
+    for i = 1, NN do
+      local x, y = W.xy(i)
+      local near = 0
+      for dy = -r, r do
+        for dx = -r, r do
+          if near == 0 and inside(x + dx, y + dy) then
+            local t = terrain[idx(x + dx, y + dy)]
+            if t == D.WATER or t == D.FOREST then near = 1 end
+          end
+        end
+      end
+      scenic[i] = near
+    end
+    self.scenic = scenic
+  end
+end
+
+-- What a plot is worth to live on, 0 to 1: water, healer, school and watch in reach, a pleasant view, a monument
+-- near, and no smoke.
+function W:value(i)
+  local V, r = D.VALUE, self.reach
+  local v = V.base + self.scenic[i] * V.scene
+  if r.water[i] > 0 then v = v + V.water end
+  if r.care[i] > 0 then v = v + V.care end
+  if r.school[i] > 0 then v = v + V.school end
+  if r.guard[i] > 0 then v = v + V.guard end
+  if r.pride[i] > 0 then v = v + V.monument end
+  if r.smoke[i] > 0 then v = v - V.smoke end
+  return math.max(0, math.min(1, v))
 end
 
 -- The edit checks return a cost, or nil and why not.
@@ -272,7 +305,7 @@ end
 
 function W:setRoad(i)
   if self.road[i] == 1 then return end
-  if self.terrain[i] == D.FOREST then self.terrain[i] = D.GRASS end
+  if self.terrain[i] == D.FOREST then self.terrain[i], self.scn = D.GRASS, true end
   self.zone[i], self.road[i] = 0, 1
   self.roadCount = self.roadCount + 1
   self.net, self.gfx = true, true
@@ -288,7 +321,7 @@ function W:zoneCost(i, z)
 end
 
 function W:setZone(i, z)
-  if self.terrain[i] == D.FOREST then self.terrain[i] = D.GRASS end
+  if self.terrain[i] == D.FOREST then self.terrain[i], self.scn = D.GRASS, true end
   self.zone[i] = z
   self.gfx = true
 end
@@ -318,7 +351,7 @@ function W:clear(i)
   elseif self.zone[i] ~= 0 then
     self.zone[i] = 0
   elseif self.terrain[i] == D.FOREST then
-    self.terrain[i] = D.GRASS
+    self.terrain[i], self.scn = D.GRASS, true
   end
   self.gfx = true
 end

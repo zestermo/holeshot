@@ -325,6 +325,32 @@ def home(hw, h, rh, over, walls, roof, seed, door=True, windows=0, timber=False,
     return finish(img)
 
 
+def townhouse():
+    """Townhouse: two storeys of brick under a slate roof, with a chimney."""
+    img, cx, yb = canvas(34, 50)
+    hw, h = 12, 16
+    shadow(img, cx + hw * 0.5, yb - hw * 0.45, hw * 1.1, hw * 0.5)
+    cuboid(img, cx, yb, hw, hw, h, BRICK, 4)
+    for side in ("left", "right"):
+        wall_rect(img, cx, yb, side, 0, hw, 8, 9, PLASTER[2 if side == "left" else 1])
+        wall_rect(img, cx, yb, side, 0, 1, 0, h, PLASTER[3 if side == "left" else 1])
+    wall_rect(img, cx, yb, "left", 5, 8, 0, 6, WOOD[0])
+    wall_rect(img, cx, yb, "left", 6, 7, 0, 5, INK)
+    for z in (3, 11):
+        for d in (2, 7):
+            wall_rect(img, cx, yb, "right", d, d + 2, z, z + 3, "#29366f")
+            wall_rect(img, cx, yb, "right", d, d + 1, z + 2, z + 3, "#ffcd75")
+    for d in (2, 8):
+        wall_rect(img, cx, yb, "left", d, d + 2, 11, 14, "#29366f")
+    ax, ay = pyramid(img, cx, yb, hw, hw, h, 8, 2, SLATE, 4)
+    vx, vy = P(cx, yb, 9, 4, h + 4)
+    vx, vy = int(round(vx)), int(round(vy))
+    for dx in (0, 1):
+        vline(img, vx + dx, vy - 5, vy, BRICK[1 if dx else 3])
+    hline(img, vx, vx + 1, vy - 6, ROCK[3])
+    return finish(img)
+
+
 def site(hw, post, size=(34, 30)):
     img, cx, yb = canvas(*size)
     cuboid(img, cx, yb, hw, hw, 2, ROCK, 3, top=SOIL)
@@ -964,6 +990,8 @@ def build():
     s["hut"] = home(8, 4, 11, 2, MUD, THATCH, 1)
     s["cottage"] = home(10, 7, 9, 2, MUD, REED, 2, windows=1)
     s["house"] = home(12, 10, 9, 2, PLASTER, SHINGLE, 3, windows=2, timber=True)
+    s["townhouse"] = townhouse()
+    s["o_townhouse"] = mini_home(6, 8, 4, BRICK, SLATE, 4)
     s["site"] = site(10, 9)
     s["well"], s["granary"], s["hall"] = well(), granary(), hall()
     s["camp"], s["quarry"], s["mine"], s["works"], s["shop"], s["store"] = camp(), quarry(), mine(), workshop(), shop(), storehouse()
@@ -1039,7 +1067,7 @@ def scene(sprites, prefix, tw, n=12):
               (0, 7): "tree2", (1, 8): "tree1", (8, 1): "boulder", (7, 1): "granary", (5, 1): "hall", (0, 5): "tree2",
               (7, 8): "camp", (8, 8): "quarry", (8, 7): "mine", (8, 6): "works", (7, 6): "shop", (4, 1): "store",
               (10, 1): "school", (10, 4): "barracks", (10, 7): "exchange", (10, 10): "port", (6, 10): "healer", (4, 10): "monument",
-              (2, 10): "tree1", (2, 5): "watch"}
+              (2, 10): "tree1", (2, 5): "watch", (6, 4): "townhouse"}
     for d in range(2 * n - 1):
         for x in range(max(0, d - n + 1), min(d, n - 1) + 1):
             y = d - x

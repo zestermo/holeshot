@@ -76,6 +76,10 @@ function A.list(game)
       add(k, "sun", "Few have a healer", "A healer tends " .. D.BUILD.healer.serves .. " people within " .. D.BUILD.healer.radius .. " tiles. X, Healer.",
         { map = 2, spot = homeOut(t, "care") })
     end
+    if s.pop >= 40 and s.smoked >= 0.25 then
+      add(k, "sun", "Homes stand in smoke", "Quarries, mines and workshops foul the air around them. Keep works plots away from housing.",
+        { map = 5 })
+    end
     if s.pop >= 80 and s.guarded < 0.5 then
       add(k, "sun", "Thieves are about", "A watch post guards " .. D.BUILD.watch.guards .. " people within " .. D.BUILD.watch.radius .. " tiles. X, Watch post.",
         { map = 4, spot = homeOut(t, "guard") })

@@ -38,16 +38,16 @@ D.BUILD = {
   watch = { name = "Watch post", w = 1, h = 1, cost = 50, jobs = 2, upkeep = 2, ticks = 10, guards = 80, radius = 7 },
   barracks = { name = "Barracks", w = 2, h = 2, cost = 150, jobs = 3, upkeep = 4, ticks = 24, uses = { "ore", 3 }, muster = 6, guards = 120, radius = 9 },
   exchange = { name = "Trade hall", w = 2, h = 2, cost = 110, jobs = 3, upkeep = 2, ticks = 18, lift = 0.5, trade = 20 },
-  monument = { name = "Monument", w = 1, h = 1, cost = 250, jobs = 0, upkeep = 3, ticks = 40, uses = { "stone", 2 }, mood = 0.05 },
+  monument = { name = "Monument", w = 1, h = 1, cost = 250, jobs = 0, upkeep = 3, ticks = 40, uses = { "stone", 2 }, mood = 0.05, radius = 10 },
   port = { name = "Port", w = 2, h = 2, cost = 180, jobs = 4, upkeep = 4, ticks = 24, uses = { "timber", 2 }, fish = 0.3, water = true },
   -- private: raised by the townsfolk on a plot, which stays painted under it.
   house = { name = "Home", w = 1, h = 1, ticks = 6, private = true },
   farm = { name = "Farm", w = 1, h = 1, jobs = 2, ticks = 4, private = true },
   -- rate: goods per tick when fully staffed.
   camp = { name = "Lumber camp", w = 1, h = 1, jobs = 2, ticks = 6, private = true, makes = "timber", rate = 0.15 },
-  quarry = { name = "Quarry", w = 1, h = 1, jobs = 2, ticks = 8, private = true, makes = "stone", rate = 0.12 },
-  mine = { name = "Mine", w = 1, h = 1, jobs = 2, ticks = 10, private = true, makes = "ore", rate = 0.2 },
-  works = { name = "Workshop", w = 1, h = 1, jobs = 2, ticks = 8, private = true, makes = "wares", rate = 0.2 },
+  quarry = { radius = 3, name = "Quarry", w = 1, h = 1, jobs = 2, ticks = 8, private = true, makes = "stone", rate = 0.12 },
+  mine = { radius = 4, name = "Mine", w = 1, h = 1, jobs = 2, ticks = 10, private = true, makes = "ore", rate = 0.2 },
+  works = { radius = 4, name = "Workshop", w = 1, h = 1, jobs = 2, ticks = 8, private = true, makes = "wares", rate = 0.2 },
   shop = { name = "Shop", w = 1, h = 1, jobs = 2, ticks = 6, private = true, sells = 0.2 },
 }
 -- What a town keeps in its stores besides food. price: gold for each one that does not fit.
@@ -60,13 +60,24 @@ D.GOOD = {
 }
 D.SERVICES_LIST = { "school", "healer", "watch", "barracks", "exchange", "monument", "port" }
 -- Which map of reach each building with a radius adds to, and the maps the player can lay over the town with Y.
-D.REACH = { well = "water", healer = "care", school = "school", watch = "guard", barracks = "guard", hall = "guard" }
+D.REACH = { well = "water", healer = "care", school = "school", watch = "guard", barracks = "guard", hall = "guard",
+  quarry = "smoke", mine = "smoke", works = "smoke", monument = "pride" }
+D.REACH_IDS = { "water", "care", "school", "guard", "smoke", "pride" }
+-- bad: being in reach is the trouble. value: not a reach map at all but the land value worked out from the others.
 D.MAPS = {
   { id = "water", name = "Water" },
   { id = "care", name = "Healers" },
   { id = "school", name = "Schools" },
   { id = "guard", name = "Watch" },
+  { id = "smoke", name = "Smoke", bad = true },
+  { id = "value", name = "Value", value = true },
 }
+-- Land value, 0 to 1: what each thing in reach of a plot adds, and what smoke takes away. scene is open water or
+-- woods within D.SCENE_NEAR tiles.
+D.VALUE = { base = 0.2, water = 0.2, care = 0.1, school = 0.1, guard = 0.1, scene = 0.15, monument = 0.15, smoke = 0.35 }
+D.SCENE_NEAR = 2
+D.VALUE_TAX = 0.3          -- taxes swing by this much between a town of worthless land and one of the best
+D.HEALTH_SMOKE = 0.2       -- health lost in a town where everyone lives in smoke
 -- Health, schooling and safety, each 0 to 1.
 D.HEALTH_BASE, D.HEALTH_WATER, D.HEALTH_CARE = 0.3, 0.35, 0.35   -- health is these three shares added up
 D.HEALTH_WORK = 0.15       -- share of the workforce lost to illness in a town with no health at all
@@ -84,6 +95,7 @@ D.HOUSE = {
   { name = "Hut", cap = 4, sprite = "hut" },
   { name = "Cottage", cap = 8, sprite = "cottage" },
   { name = "House", cap = 12, sprite = "house" },
+  { name = "Townhouse", cap = 18, sprite = "townhouse" },
 }
 -- What the player places by hand, as opposed to the homes and fields that settlers raise on plots.
 -- The farmland paint tool shares the id "farm" with the field building, so test this table, never D.BUILD.
@@ -92,7 +104,9 @@ for kind, def in pairs(D.BUILD) do
   if def.cost then D.PLACE[kind] = def end
 end
 D.UPGRADE_TICKS = 8
-D.UPGRADE_HAPPY = { 0.55, 0.7 }   -- town happiness a hut, then a cottage, needs before it grows
+D.UPGRADE_HAPPY = { 0.55, 0.7, 0.8 }   -- town happiness a hut, a cottage, then a house needs before it grows
+D.TOWNHOUSE_NEEDS = { stone = 4, wares = 4 }   -- what a house takes from the stores to grow into a townhouse
+D.TOWNHOUSE_VALUE = 0.6    -- and the land value its plot must have
 
 D.WORKFORCE = 0.45         -- share of residents who work
 D.FARM_RATE = 0.2          -- food per tick from one fully staffed field on plain soil
@@ -143,7 +157,7 @@ D.TOOLS = {
   { id = "port", name = "Port", price = D.BUILD.port.cost, icon = "o_port", half = true,
     text = "Must touch water. Fishing boats land 18 food a turn. Takes 2 timber a turn." },
   { id = "monument", name = "Monument", price = D.BUILD.monument.cost, icon = "o_monument", half = true,
-    text = "Lifts the town's mood by 5 points. Takes 2 stone a turn to keep. One is enough." },
+    text = "Lifts the town's mood by 5 points and the land value within 10 tiles. Takes 2 stone a turn." },
   { id = "clear", name = "Clear", icon = "i_clear",
     text = "Removes roads, plots, buildings and trees." },
   { id = "ledger", name = "Town ledger", icon = "i_ledger",
