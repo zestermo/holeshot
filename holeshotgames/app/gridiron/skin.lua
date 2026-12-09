@@ -1,6 +1,7 @@
 local retro = require("lib.retro")
 local sfx = require("lib.sfx")
 local juice = require("lib.juice")
+local Logo = require("gridiron.logos")
 
 -- Gridiron Dynasty's own look for everything the shared shell draws: the title, the menus, the pause and help
 -- pages, the button hints and the wipe between screens. The language is a stadium broadcast: slanted plates like
@@ -149,6 +150,13 @@ function S.drawTitle(game, menu, t, best)
     retro.text(game.subtitle, sx + sw / 2 + 2, 48, { align = "center", c = "white" })
   end
   menu:draw(W / 2, 66)
+  -- Every club's emblem rolls past along the bottom.
+  local step, n = 44, 32
+  local off = (now * 12) % (n * step)
+  for i = 1, n do
+    local lx = ((i - 1) * step - off) % (n * step) - step
+    if lx < W then Logo.draw(i, lx, 190, 32, min(1, t * 1.5) * 0.92) end
+  end
   if best then
     local bw = retro.width(best) + 24
     S.plate(W / 2 - bw / 2, 226, bw, 11, "black", 0.55)

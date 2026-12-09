@@ -44,7 +44,7 @@ Copy `holeshotgames/` and the ten scripts (`Orchard Drop.sh`, `Conquest.sh`, `Pa
   - **monkey**: the emblem at 40 px and 24 px. The build script also writes the 40 px copy to `holeshot/hq/monkey.png` for the launcher header.
   - **lasthand**: The House, lit and snuffed candles, two flame frames, the powder keg and the eight charm icons.
   - **gridiron** and **gridiron_close**: football players in sixteen poses, drawn as a body in two skin tones plus grey jersey and helmet layers that the game tints with each team's colours, and the ball. The same script draws both: `gridiron` for the wide camera and `gridiron_close`, half as big again, for the close one.
-  - **gridiron_logos**: a badge for each of the 32 clubs, drawn separately at 32, 16 and 48 pixels; the 48 is the midfield paint under the close camera (`pixel-art/gridiron/logos.py`).
+  - **gridiron_logos**: an emblem for each of the 32 clubs, one for the league and one for each conference, every one drawn separately at 96, 48, 32 and 16 pixels (`pixel-art/gridiron/logos.py`). `gridiron/logos.lua` draws them by id and size.
   - **gridiron_faces**: player portraits in layers the game stacks and tints: shoulders, head, beard and hair (`pixel-art/gridiron/faces.py`).
   - **crown**: the isometric terrain, roads, zones, buildings, goods icons and world-map markers for Crown & Country.
   - **font_gridiron_big**, **font_gridiron_head**, **font_crown_big**, **font_crown_head**: the display lettering for the two big games, with `fonts.lua` giving each face's glyphs, spacing and height (`pixel-art/gamefonts/build.py`).

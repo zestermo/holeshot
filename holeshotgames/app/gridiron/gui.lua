@@ -208,20 +208,12 @@ function gui.tabs(names, cur, y)
   end
 end
 
--- A club's badge: 32 pixels square, or the 16 pixel one when small is set.
-local logos
-function gui.logo(tid, x, y, small)
-  if not logos then
-    local sprites = require("lib.sprites")
-    local sheet = sprites.sheet("gridiron_logos")
-    local m = sheet.meta
-    logos = { sheet = sheet, big = {}, small = {}, draw = sprites.draw }
-    for i = 1, m.n do
-      logos.big[i] = sprites.quad(sheet, (i - 1) * m.big, 0, m.big, m.big)
-      logos.small[i] = sprites.quad(sheet, (i - 1) * m.small, m.smallY, m.small, m.small)
-    end
-  end
-  logos.draw(logos.sheet, small and logos.small[tid] or logos.big[tid], x, y)
+-- A club's emblem, or the league's or a conference's (gui.LEAGUE, gui.conf(n)): size is 96, 48, 32 (the default)
+-- or 16, and true also means 16.
+local Logo = require("gridiron.logos")
+gui.LEAGUE, gui.conf = Logo.LEAGUE, Logo.conf
+function gui.logo(tid, x, y, size, alpha)
+  Logo.draw(tid, x, y, size == true and 16 or size or 32, alpha)
 end
 
 -- A player's portrait, 28 pixels square, built from his id so he looks the same all career. Hair greys with age.

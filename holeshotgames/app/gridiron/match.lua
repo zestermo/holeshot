@@ -285,7 +285,8 @@ function M:endQuarter(n, yl)
   if m.q == 3 then
     m.toMe = 3
     local to = m.first == "me" and "opp" or "me"
-    self:banner("HALFTIME", "sun", 2.6, function() self:begin2(to, "kick") end, self:scoreLine())
+    self:banner("HALFTIME", "sun", 9, function() self:begin2(to, "kick") end, self:scoreLine())
+    self.msg.board, self.showSim = true, false
   else
     self:banner("END OF QUARTER " .. (m.q - 1), "sun", 2.2, function() self:begin2(n, yl) end, self:scoreLine())
   end
@@ -1035,11 +1036,13 @@ local function drawHud(self)
   skin.plate(retro.W - 88, 0, 100, bar, self.opp.jersey, mine and 0.45 or 1)
   skin.plate(retro.W - 93, 0, 3, bar, self.opp.helmet or "white", mine and 0.45 or 1)
   if mine then retro.rect(0, bar - 2, 76, 2, "sun") else retro.rect(retro.W - 80, bar - 2, 80, 2, "sun") end
-  retro.text(self.me.abbr, 6, 3, { c = "white", shadow = true })
-  score(m.me, 52, hud.tMe)
-  for i = 1, 3 do retro.rect(6 + (i - 1) * 5, 14, 3, 3, i <= m.toMe and "sun" or "black", i <= m.toMe and 1 or 0.4) end
-  retro.text(self.opp.abbr, retro.W - 6, 3, { align = "right", c = "white", shadow = true })
-  score(m.opp, retro.W - 50, hud.tOpp)
+  gui.logo(self.me.id, 3, 3, 16)
+  retro.text(self.me.abbr, 22, 3, { c = "white", shadow = true })
+  score(m.me, 56, hud.tMe)
+  for i = 1, 3 do retro.rect(22 + (i - 1) * 5, 14, 3, 3, i <= m.toMe and "sun" or "black", i <= m.toMe and 1 or 0.4) end
+  gui.logo(self.opp.id, retro.W - 19, 3, 16)
+  retro.text(self.opp.abbr, retro.W - 22, 3, { align = "right", c = "white", shadow = true })
+  score(m.opp, retro.W - 54, hud.tOpp)
   retro.rect(0, bar, retro.W, 1, "black")
   retro.text((m.q > 4 and "OT" or "Q" .. m.q) .. "  " .. clockText(m.clock), retro.W / 2, 3, { align = "center", c = "sun" })
 
@@ -1206,8 +1209,42 @@ local function drawPat(self)
   gui.boxEnd()
 end
 
+-- The halftime board: both emblems, the score and how the half went.
+local function drawBoard(self)
+  local m, t = self.m, self.msg.t
+  local w, h = 244, 152
+  local x = (retro.W - w) / 2
+  local k = 1 - math.exp(-t * 9)
+  retro.rect(0, F.TOP, retro.W, F.VIEW, "black", 0.55 * k)
+  local y = floor(46 - (1 - k) * 60)
+  skin.panel(x, y, w, h)
+  skin.plate(x + 4, y + 4, w - 12, 20, self.me.jersey == self.opp.jersey and "steel" or "night")
+  gui.logo(gui.LEAGUE, x + w / 2 - 16, y - 14, 32)
+  skin.head("HALFTIME", x + w / 2, y + 20, { align = "center", c = "sun", s = 0.8 })
+  gui.logo(self.me.id, x + 12, y + 42, 48)
+  gui.logo(self.opp.id, x + w - 60, y + 42, 48)
+  retro.text(self.me.abbr, x + 36, y + 93, { align = "center", c = "white" })
+  retro.text(self.opp.abbr, x + w - 36, y + 93, { align = "center", c = "white" })
+  skin.big(tostring(m.me), x + 92, y + 50, { align = "center", c = "white" })
+  skin.big(tostring(m.opp), x + w - 92, y + 50, { align = "center", c = "white" })
+  retro.text("-", x + w / 2, y + 62, { align = "center", c = "slate" })
+  local a, b = m.mine, m.theirs
+  local rows = {
+    { "YARDS", (a.pyd or 0) + (a.ryd or 0), (b.pyd or 0) + (b.ryd or 0) }, { "PASSING", a.pyd or 0, b.pyd or 0 },
+    { "RUNNING", a.ryd or 0, b.ryd or 0 }, { "FIRST DOWNS", a.fd or 0, b.fd or 0 }, { "TURNOVERS", a.to or 0, b.to or 0, true },
+  }
+  for i, r in ipairs(rows) do
+    local ry = y + 96 + i * 10
+    local best = r[4] and min(r[2], r[3]) or max(r[2], r[3])
+    retro.text(r[1], x + w / 2, ry, { align = "center", c = "slate" })
+    retro.text(r[2], x + 76, ry, { align = "right", c = r[2] == best and r[2] ~= r[3] and "sun" or "cream" })
+    retro.text(r[3], x + w - 76, ry, { c = r[3] == best and r[2] ~= r[3] and "sun" or "cream" })
+  end
+end
+
 local function drawBanner(self)
   local msg = self.msg
+  if msg.board then return drawBoard(self) end
   local t = msg.t
   local big = retro.displayWidth("gridiron_big", msg.text) <= 304
   local fh = big and 30 or 20

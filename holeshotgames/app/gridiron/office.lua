@@ -148,17 +148,17 @@ function O.postgame(info)
     local color = won and "lime" or (info.my == info.their and "sun" or "coral")
     local slide = math.exp(-gui.age * 9) * math.cos(gui.age * 10)
     skin.head(won and "VICTORY" or (info.my == info.their and "DRAW" or "DEFEAT"), 12 - slide * 120, 26, { c = color })
-    txt(T[C.team].abbr, 12, 52, "silver")
-    txt(info.my, 42, 48, "white", nil, 2)
-    txt(T[info.opp].abbr, 88, 52, "silver")
-    txt(info.their, 118, 48, "white", nil, 2)
-    if info.ot then txt("OT", 148, 52, "sun") end
-    txt("YARDS " .. (info.mine.yds or 0) .. " - " .. (info.theirs.yds or 0), 12, 68, "cream")
-    txt("TURNOVERS " .. (info.mine.to or 0) .. " - " .. (info.theirs.to or 0), 12, 78, "cream")
-    txt("FIRST DOWNS " .. (info.mine.fd or 0) .. " - " .. (info.theirs.fd or 0), 12, 88, "cream")
+    gui.logo(C.team, 10, 46, 32)
+    txt(info.my, 46, 54, "white", nil, 2)
+    gui.logo(info.opp, 84, 46, 32)
+    txt(info.their, 120, 54, "white", nil, 2)
+    if info.ot then txt("OT", 150, 58, "sun") end
+    txt("YARDS " .. (info.mine.yds or 0) .. " - " .. (info.theirs.yds or 0), 12, 82, "cream")
+    txt("TURNOVERS " .. (info.mine.to or 0) .. " - " .. (info.theirs.to or 0), 12, 92, "cream")
+    txt("FIRST DOWNS " .. (info.mine.fd or 0) .. " - " .. (info.theirs.fd or 0), 12, 102, "cream")
     for i, line in ipairs(info.stars) do
-      txt(line[1], 12, 86 + i * 21, "sun")
-      txt(line[2], 12, 95 + i * 21, "white")
+      txt(line[1], 12, 98 + i * 21, "sun")
+      txt(line[2], 12, 107 + i * 21, "white")
     end
     retro.rect(168, 28, 1, 180, "steel")
     txt("AROUND THE LEAGUE", 244, 30, "sun", "center")
@@ -248,8 +248,9 @@ local function play(gm, home, index)
   -- A wet or frozen ball is harder to throw straight.
   if scene.weather ~= "clear" then diff.err, ddiff.err = diff.err * 1.15, ddiff.err * 1.15 end
   K.save(C)
-  -- A whistle and a sweep of the club colours take the screen from the office to the field and back.
-  app.wipe(function() gui.push(M.begin({
+  -- The two emblems face each other first; then a whistle and a sweep of the club colours take the screen from
+  -- the office to the field and back.
+  O.versus(gm, scene, function() app.wipe(function() gui.pop() gui.push(M.begin({
     C = C, me = C.team, opp = opp, home = home, playoff = C.phase == "post", qlen = K.qlen(C), diff = diff, ddiff = ddiff, key = key,
     week = C.week, resume = resume, seed = C.seed + C.year * 100 + C.week,
     done = function(r)
@@ -259,7 +260,82 @@ local function play(gm, home, index)
         finish(gm, home, index, res, r.mine, r.theirs)
       end)
     end,
-  })) end)
+  })) end) end)
+end
+
+-- The card before kickoff: the visitors' emblem and the home club's face to face, their records and the day.
+-- It moves on by itself after a few seconds, or at once on A.
+function O.versus(gm, scene, go)
+  local a, b = gm.a, gm.h
+  local s = { t = 0 }
+  local function leave()
+    if s.left then return end
+    s.left = true
+    go()
+  end
+  function s:update(dt)
+    self.t = self.t + dt
+    if not self.hit and self.t > 0.4 then
+      self.hit = true
+      sfx.play("drum")
+      fx.shake(3)
+    end
+    if self.t > 5 then leave() end
+  end
+  function s:action(k)
+    if k == "a" and self.t > 0.5 then
+      sfx.play("select")
+      leave()
+    end
+  end
+  local function side(tid, cx, k, label)
+    local t = T[tid]
+    gui.logo(tid, cx - 48, 54, 96)
+    txt(label, cx, 44, "silver", "center")
+    txt(t.city, cx, 154, "white", "center")
+    local scale = math.min(0.8, 132 / retro.displayWidth("gridiron_head", t.name))
+    skin.head(t.name, cx, 163, { align = "center", c = "sun", s = scale })
+    txt(L.record(C.teams[tid]), cx, 184, "cream", "center")
+  end
+  function s:draw()
+    local t = self.t
+    local lg = love.graphics
+    local k = 1 - math.exp(-t * 7)
+    retro.rect(0, 0, retro.W, retro.H, "black")
+    retro.color(retro.mix(O.accent(a), "night", 0.45))
+    lg.polygon("fill", 0, 0, 178, 0, 142, retro.H, 0, retro.H)
+    retro.color(retro.mix(O.accent(b), "night", 0.45))
+    lg.polygon("fill", 178, 0, retro.W, 0, retro.W, retro.H, 142, retro.H)
+    for i = 0, 7 do skin.plate(-60 + i * 56 + (t * 6) % 56, 0, 16, retro.H, "white", 0.03) end
+    retro.color("black")
+    lg.polygon("fill", 173, 0, 183, 0, 147, retro.H, 137, retro.H)
+    retro.color("sun")
+    lg.polygon("fill", 177, 0, 179, 0, 143, retro.H, 141, retro.H)
+    -- Each side comes in from its own edge of the screen.
+    lg.push()
+    lg.translate(math.floor((k - 1) * 170), 0)
+    side(a, 72, k, "VISITORS")
+    lg.pop()
+    lg.push()
+    lg.translate(math.floor((1 - k) * 170), 0)
+    side(b, retro.W - 72, k, "HOME")
+    lg.pop()
+    gui.logo(gui.LEAGUE, retro.W / 2 - 16, 4, 32)
+    if t > 0.4 then
+      local pop = 1 + math.exp(-(t - 0.4) * 10) * 0.6
+      skin.plate(132, 88, 50, 34, "black", 0.85)
+      skin.plate(132, 88, 50, 2, "sun")
+      skin.plate(132, 120, 50, 2, "sun")
+      skin.big("VS", retro.W / 2, 104 - 14 * pop, { align = "center", c = "sun", s = pop })
+    end
+    retro.rect(0, 196, retro.W, 22, "black", 0.72)
+    txt(O.when() .. "   " .. T[gm.h].stadium, retro.W / 2, 199, "sun", "center")
+    local sky = scene.weather == "rain" and "RAIN" or (scene.weather == "snow" and "SNOW" or "DRY")
+    local mph = require("gridiron.kick").windSpeed(scene.wind)
+    txt("CROWD " .. K.gate(C, gm.h) .. "   " .. sky .. (scene.night and "   NIGHT GAME" or "") .. (mph >= 6 and "   WIND " .. mph or ""), retro.W / 2, 208, "silver", "center")
+    gui.hints({ { "A", "KICK OFF" } })
+  end
+  return gui.push(s)
 end
 
 local function simulate(gm, home, index)
@@ -510,10 +586,17 @@ function O.standings()
     for _, h in ipairs({ { "W", 150 }, { "L", 168 }, { "T", 186 }, { "PCT", 224 }, { "PF", 254 }, { "PA", 282 }, { "STK", 310 } }) do
       txt(h[1], h[2], 40, "slate", "right")
     end
+    gui.logo(gui.conf(div and (self.page <= 4 and 1 or 2) or self.page - 8), 8, 25, 16)
     if div then
-      for i, tid in ipairs(L.division(C, self.page)) do row(tid, 40 + i * 13, i) end
-      txt("DIVISION WINNERS AND THE THREE BEST OTHERS", retro.W / 2, 110, "slate", "center")
-      txt("IN EACH CONFERENCE REACH THE PLAYOFFS.", retro.W / 2, 120, "slate", "center")
+      local order = L.division(C, self.page)
+      for i, tid in ipairs(order) do row(tid, 40 + i * 13, i) end
+      for i, tid in ipairs(order) do
+        local x = 28 + (i - 1) * 72
+        gui.logo(tid, x, 112, 48)
+        txt(T[tid].abbr, x + 24, 163, tid == C.team and "sun" or "silver", "center")
+      end
+      txt("DIVISION WINNERS AND THE THREE BEST OTHERS", retro.W / 2, 180, "slate", "center")
+      txt("IN EACH CONFERENCE REACH THE PLAYOFFS.", retro.W / 2, 190, "slate", "center")
     else
       local conf = self.page - 8
       local seeds = L.seeds(C, conf)
@@ -563,7 +646,7 @@ function O.schedule()
     local gm, home = L.gameOf(C, C.team, w)
     rows[#rows + 1] = { week = w, gm = gm, home = home }
   end
-  local s = { list = gui.list(rows, 14) }
+  local s = { list = gui.list(rows, 11) }
   s.list.sel = min(C.week, L.WEEKS)
   function s:action(a)
     if back(a) or gui.move(self.list, a) then return end
@@ -574,18 +657,19 @@ function O.schedule()
   end
   function s:draw()
     O.frame("SCHEDULE")
-    gui.drawList(self.list, 6, 30, 304, 13, function(e, x, y)
+    gui.drawList(self.list, 6, 30, 304, 17, function(e, x, y)
       local gm = e.gm
       local opp = e.home and gm.a or gm.h
-      txt("WK " .. e.week, x + 4, y, "slate")
-      txt(e.home and "VS" or "AT", x + 44, y, "silver")
-      txt(T[opp].city .. " " .. T[opp].name, x + 62, y, "white")
+      txt("WK " .. e.week, x + 4, y + 2, "slate")
+      txt(e.home and "VS" or "AT", x + 40, y + 2, "silver")
+      gui.logo(opp, x + 56, y - 3, 16)
+      txt(T[opp].city .. " " .. T[opp].name, x + 76, y + 2, "white")
       if gm.hs then
         local my, their = e.home and gm.hs or gm.as, e.home and gm.as or gm.hs
-        txt(my > their and "W" or (my < their and "L" or "T"), x + 236, y, my > their and "lime" or (my < their and "coral" or "sun"))
-        txt(my .. "-" .. their .. (gm.ot and " OT" or ""), x + 250, y, "white")
+        txt(my > their and "W" or (my < their and "L" or "T"), x + 236, y + 2, my > their and "lime" or (my < their and "coral" or "sun"))
+        txt(my .. "-" .. their .. (gm.ot and " OT" or ""), x + 250, y + 2, "white")
       else
-        txt(L.record(C.teams[opp]), x + 250, y, "slate")
+        txt(L.record(C.teams[opp]), x + 250, y + 2, "slate")
       end
     end)
     gui.hints({ { "A", "ALL SCORES" }, { "B", "CLOSE" } })

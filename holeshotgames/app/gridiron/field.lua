@@ -1,6 +1,6 @@
 local retro = require("lib.retro")
 local juice = require("lib.juice")
-local sprites = require("lib.sprites")
+local Logo = require("gridiron.logos")
 
 -- The field is measured in yards: x runs 0..120 (end zones at 0-10 and 110-120), y runs 0..53.33 from the far
 -- sideline to the near one. The view is tilted, so a yard is 6 px across and 4 px down; height lifts things by PZ.
@@ -30,21 +30,13 @@ end
 
 -- The wide camera paints the 32-pixel badge at midfield; closer in, the 48-pixel one, shrunk while the camera
 -- is still on its way.
-local logoSheet, logoQuads
 local function midfieldLogo(tid)
-  if not logoSheet then
-    logoSheet = sprites.sheet("gridiron_logos")
-    logoQuads = { wide = {}, close = {} }
-  end
-  local m = logoSheet.meta
   local close = F.zoom > 1
-  local size, set = close and m.field or m.big, close and logoQuads.close or logoQuads.wide
-  set[tid] = set[tid] or sprites.quad(logoSheet, (tid - 1) * size, close and m.fieldY or 0, size, size)
+  local size = close and 48 or 32
   local sx, sy = F.sx(60), F.sy(F.MID)
   if sx < -size or sx > retro.W + size then return end
   local k = close and F.zoom / F.CLOSE or 1
-  love.graphics.setColor(1, 1, 1, 0.6)
-  love.graphics.draw(logoSheet.image, set[tid], floor(sx - size * k / 2), floor(sy - size * k / 2), 0, k, k)
+  Logo.draw(tid, sx - size * k / 2, sy - size * k / 2, size, 0.6, k)
 end
 
 function F.sx(x)
