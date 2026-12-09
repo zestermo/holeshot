@@ -28,14 +28,15 @@ D.IND_REACH, D.COM_REACH = 2, 2
 D.NEAR = 2             -- how far a works plot looks for woods or rock
 
 D.BUILD = {
-  hall = { name = "Town hall", w = 2, h = 2, jobs = 6, storage = 150, upkeep = 0, ticks = 0 },
+  hall = { name = "Town hall", w = 2, h = 2, jobs = 6, storage = 150, upkeep = 0, ticks = 0, guards = 40, radius = 9 },
   well = { name = "Well", w = 1, h = 1, cost = 30, jobs = 1, upkeep = 1, ticks = 8, radius = 6 },
   granary = { name = "Granary", w = 2, h = 2, cost = 60, jobs = 2, storage = 250, upkeep = 2, ticks = 14 },
   store = { name = "Storehouse", w = 2, h = 2, cost = 80, jobs = 2, holds = 120, upkeep = 2, ticks = 14 },
   -- Services. uses: a good and how much of it one building takes in a turn; short of it, the building does half.
-  school = { name = "School", w = 2, h = 2, cost = 120, jobs = 3, upkeep = 3, ticks = 20, uses = { "wares", 3 }, study = 4 },
-  healer = { name = "Healer", w = 1, h = 1, cost = 70, jobs = 2, upkeep = 2, ticks = 10, serves = 60, growth = 0.01 },
-  barracks = { name = "Barracks", w = 2, h = 2, cost = 150, jobs = 3, upkeep = 4, ticks = 24, uses = { "ore", 3 }, muster = 6 },
+  school = { name = "School", w = 2, h = 2, cost = 120, jobs = 3, upkeep = 3, ticks = 20, uses = { "wares", 3 }, study = 4, serves = 100, radius = 9 },
+  healer = { name = "Healer", w = 1, h = 1, cost = 70, jobs = 2, upkeep = 2, ticks = 10, serves = 60, growth = 0.01, radius = 7 },
+  watch = { name = "Watch post", w = 1, h = 1, cost = 50, jobs = 2, upkeep = 2, ticks = 10, guards = 80, radius = 7 },
+  barracks = { name = "Barracks", w = 2, h = 2, cost = 150, jobs = 3, upkeep = 4, ticks = 24, uses = { "ore", 3 }, muster = 6, guards = 120, radius = 9 },
   exchange = { name = "Trade hall", w = 2, h = 2, cost = 110, jobs = 3, upkeep = 2, ticks = 18, lift = 0.5, trade = 20 },
   monument = { name = "Monument", w = 1, h = 1, cost = 250, jobs = 0, upkeep = 3, ticks = 40, uses = { "stone", 2 }, mood = 0.05 },
   port = { name = "Port", w = 2, h = 2, cost = 180, jobs = 4, upkeep = 4, ticks = 24, uses = { "timber", 2 }, fish = 0.3, water = true },
@@ -57,11 +58,26 @@ D.GOOD = {
   ore = { name = "Ore", icon = "i_ore", price = 0.15 },
   wares = { name = "Wares", icon = "i_wares", price = 0.4 },
 }
-D.SERVICES_LIST = { "school", "healer", "barracks", "exchange", "monument", "port" }
+D.SERVICES_LIST = { "school", "healer", "watch", "barracks", "exchange", "monument", "port" }
+-- Which map of reach each building with a radius adds to, and the maps the player can lay over the town with Y.
+D.REACH = { well = "water", healer = "care", school = "school", watch = "guard", barracks = "guard", hall = "guard" }
+D.MAPS = {
+  { id = "water", name = "Water" },
+  { id = "care", name = "Healers" },
+  { id = "school", name = "Schools" },
+  { id = "guard", name = "Watch" },
+}
+-- Health, schooling and safety, each 0 to 1.
+D.HEALTH_BASE, D.HEALTH_WATER, D.HEALTH_CARE = 0.3, 0.35, 0.35   -- health is these three shares added up
+D.HEALTH_WORK = 0.15       -- share of the workforce lost to illness in a town with no health at all
+D.LEARN_WORKS = 0.25       -- how much more a workshop makes in a fully schooled town
+D.SAFE_BASE = 0.3          -- safety of a town with no one guarded
+D.THEFT = 0.2              -- share of taxes lost to thieves in a town with no safety at all
+-- What the mood is made of. They add up to 1; a monument and discoveries come on top.
+D.MOOD = { base = 0.3, jobs = 0.2, water = 0.15, tax = 0.15, wares = 0.1, health = 0.04, learning = 0.03, safety = 0.03 }
 D.STOCK_BASE = 60          -- of each good a town hall holds
 D.WARES_NEED = 0.002       -- wares one resident buys per tick, where a shop has them
 D.WARES_PRICE = 0.5        -- gold the treasury takes on each of them
-D.WARES_MOOD = 0.1         -- added to the town's mood when the shops meet every want
 D.SHOP_PEOPLE = 30         -- residents one shop serves
 D.HOUSE_NEEDS = { timber = 4, stone = 4 }   -- taken from the stores when a cottage grows into a house
 D.HOUSE = {
@@ -115,13 +131,15 @@ D.TOOLS = {
   { id = "store", name = "Storehouse", price = D.BUILD.store.cost, icon = "o_store", half = true,
     text = "Holds 120 more timber, stone, ore and wares; what does not fit is sold cheap." },
   { id = "healer", name = "Healer", price = D.BUILD.healer.cost, icon = "o_healer",
-    text = "Tends 60 people: the town grows 1% faster a turn and sickness comes less often." },
+    text = "Tends 60 people within 7 tiles. A healthy town works harder, grows faster and sickens less." },
+  { id = "watch", name = "Watch post", price = D.BUILD.watch.cost, icon = "o_watch",
+    text = "Guards 80 people within 7 tiles. A safe town loses less to thieves, fire and unrest." },
   { id = "school", name = "School", price = D.BUILD.school.cost, icon = "o_school", half = true,
-    text = "Your scholars gain 4 study a turn. Takes 3 wares a turn; half the study without them." },
+    text = "Teaches 100 people within 9 tiles: 4 study a turn and better workshops. Takes 3 wares a turn." },
   { id = "exchange", name = "Trade hall", price = D.BUILD.exchange.cost, icon = "o_exchange", half = true,
     text = "Surplus food and goods sell for half as much again. Trade may pay 20 more a turn." },
   { id = "barracks", name = "Barracks", price = D.BUILD.barracks.cost, icon = "o_barracks", half = true,
-    text = "Your army may be 6 soldiers larger. Takes 3 ore a turn; only 3 soldiers without it." },
+    text = "Your army may be 6 soldiers larger, and 120 people are guarded. Takes 3 ore a turn." },
   { id = "port", name = "Port", price = D.BUILD.port.cost, icon = "o_port", half = true,
     text = "Must touch water. Fishing boats land 18 food a turn. Takes 2 timber a turn." },
   { id = "monument", name = "Monument", price = D.BUILD.monument.cost, icon = "o_monument", half = true,

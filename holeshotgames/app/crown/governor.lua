@@ -205,19 +205,38 @@ function G.run(town)
         end
       end
     elseif step == "care" then
-      -- One service a turn, the cheapest need first: a healer for an untended town, then a school, then a trade hall.
-      local want
-      if s.pop >= 40 and s.health < 0.9 then
-        want = "healer"
-      elseif s.pop >= 80 and s.count.school + s.pending.school == 0 then
-        want = "school"
-      elseif s.pop >= 120 and s.count.exchange + s.pending.exchange == 0 then
+      -- One service a turn, the cheapest need first: a healer for an untended town, the watch, a school, a trade
+      -- hall. Never more of one than the town's people could fill.
+      local want, map
+      local function has(kind) return s.count[kind] + s.pending[kind] end
+      if s.pop >= 40 and s.tended < 0.9 and has("healer") <= s.pop / D.BUILD.healer.serves then
+        want, map = "healer", w.reach.care
+      elseif s.pop >= 60 and s.guarded < 0.9 and has("watch") <= s.pop / D.BUILD.watch.guards then
+        want, map = "watch", w.reach.guard
+      elseif s.pop >= 80 and s.taught < 0.7 and has("school") <= s.pop / D.BUILD.school.serves then
+        want, map = "school", w.reach.school
+      elseif s.pop >= 120 and has("exchange") == 0 then
         want = "exchange"
       end
       if want and budget >= D.BUILD[want].cost and not pending(w, want) then
         local hall = w.hall
+        -- Where it reaches the most people who have none in reach; by the hall when everyone already has.
+        local out = {}
+        if map then
+          for _, b in ipairs(w.list) do
+            if b.kind == "house" and b.level >= 1 and map[World.idx(b.x, b.y)] == 0 then out[#out + 1] = b end
+          end
+        end
+        local r2 = (D.BUILD[want].radius or 0) ^ 2
         local x, y = site(w, want, function(px, py)
-          return -(math.abs(px - hall.x) + math.abs(py - hall.y))
+          local near = -(math.abs(px - hall.x) + math.abs(py - hall.y))
+          if #out == 0 then return near end
+          local n = 0
+          for _, b in ipairs(out) do
+            local dx, dy = b.x - px, b.y - py
+            if dx * dx + dy * dy <= r2 then n = n + b.pop + 1 end
+          end
+          return n > 0 and n * 100 + near or nil
         end)
         if x then
           w:add(want, x, y, D.BUILD[want].ticks)

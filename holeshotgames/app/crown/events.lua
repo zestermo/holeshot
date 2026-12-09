@@ -67,7 +67,7 @@ E.LIST = {
   },
   {
     id = "fire", name = "Fire",
-    weight = function(t) return t.city.stat.homes >= 4 and 0.8 or 0 end,
+    weight = function(t) return t.city.stat.homes >= 4 and 0.8 * (1.6 - t.city.stat.safety) or 0 end,
     lines = {
       "Fire took a row of homes at %s in the night. No one died, but families stand in the road.",
       "A cooking fire spread through a street of %s before it was put out.",
@@ -88,7 +88,7 @@ E.LIST = {
     -- Wells in reach of every home, and what the nation knows of medicine, keep it away.
     weight = function(t, game)
       if t.city.stat.pop < 30 then return 0 end
-      return max(0.1, 1.2 - t.city.stat.waterScore * 0.6 - game.capital.bonus.growth * 15) * (1 - 0.7 * t.city.stat.health)
+      return max(0.1, 1.2 - t.city.stat.waterScore * 0.6 - game.capital.bonus.growth * 15) * (1 - 0.7 * t.city.stat.tended)
     end,
     lines = {
       "A fever is going from house to house at %s.",
@@ -157,7 +157,12 @@ E.LIST = {
   },
   {
     id = "unrest", name = "Unrest",
-    weight = function(t) return (t.city.stat.pop >= 20 and t.city.happy < 0.45) and 2 or 0 end,
+    weight = function(t)
+      local s = t.city.stat
+      -- An unhappy town is restless whoever guards it; an unguarded one can be restless though it is content.
+      if s.pop < 20 then return 0 end
+      return (t.city.happy < 0.45 and 2 or 0) + (s.pop >= 80 and s.safety < 0.6 and 0.8 or 0)
+    end,
     lines = {
       "There is shouting in the market of %s, and stones have been thrown at the hall.",
       "The people of %s gather at night and speak against the crown.",

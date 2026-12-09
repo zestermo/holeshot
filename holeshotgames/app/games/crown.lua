@@ -586,7 +586,24 @@ function G:back()
   elseif self.tool then
     self.tool = nil
     sfx.play("back")
+  elseif self.overlay then
+    self.overlay = nil
+    sfx.play("back")
   end
+end
+
+-- What the map laid over the town says, for the slip under the top bar.
+function G:overlayLine()
+  local o = self.overlay and D.MAPS[self.overlay]
+  if not o then return nil end
+  local s = self.city.stat
+  local pop = math.max(1, s.pop)
+  local function pc(v) return math.floor(v * 100 + 0.5) .. "%" end
+  if s.pop == 0 then return o.name .. ": no one lives here yet" end
+  if o.id == "water" then return "Water: " .. pc(s.covered / pop) .. " of people have a well" end
+  if o.id == "care" then return "Healers: " .. pc(s.nearCare / pop) .. " in reach, " .. pc(s.tended) .. " tended" end
+  if o.id == "school" then return "Schools: " .. pc(s.nearSchool / pop) .. " in reach, " .. pc(s.taught) .. " taught" end
+  return "Watch: " .. pc(s.nearGuard / pop) .. " in reach, " .. pc(s.guarded) .. " guarded"
 end
 
 ---------------------------------------------------------------- time
@@ -756,8 +773,11 @@ function G:action(a)
     self.modal = panels.catalog(self)
     sfx.play("select")
   elseif a == "y" then
+    -- The maps of reach, one after another, then none.
     self.drag = nil
-    self:inspect()
+    local k = (self.overlay or 0) + 1
+    self.overlay = k <= #D.MAPS and k or nil
+    sfx.play("card", self.overlay and 1 or 0.8)
   elseif a == "l" then
     self:zoomTo(2)
   elseif a == "r" then
@@ -841,6 +861,27 @@ function G:drawOverlays()
   local w, cur, tool, d = self.world, self.cur, self.tool, self.drag
   local t = love.timer.getTime()
   local pulse = 0.5 + 0.2 * math.sin(t * 6)
+  local o = self.overlay and D.MAPS[self.overlay]
+  if o then
+    -- The ground in reach is washed pale; homes show green in reach and red out of it; the buildings that give it ring.
+    local map = w.reach[o.id]
+    for i = 1, D.N * D.N do
+      if map[i] > 0 and not w.at[i] then
+        local x, y = World.xy(i)
+        view.tint(x, y, "white", 0.16)
+      end
+    end
+    for _, b in ipairs(w.list) do
+      if b.kind == "house" and b.level >= 1 then
+        local ok = map[World.idx(b.x, b.y)] > 0
+        view.tint(b.x, b.y, ok and "lime" or "red", ok and 0.5 or 0.5 + 0.25 * math.sin(t * 5))
+      elseif D.REACH[b.kind] == o.id and b.level >= 1 then
+        for dy = 0, b.h - 1 do
+          for dx = 0, b.w - 1 do view.tint(b.x + dx, b.y + dy, "sun", 0.55) end
+        end
+      end
+    end
+  end
   if d then
     for _, tile in ipairs(d.tiles) do
       view.tint(tile.x, tile.y, tile.ok and PAINT[d.tool] or "red", tile.ok and pulse or 0.6)
@@ -879,7 +920,7 @@ function G:draw()
     view.drawGlints(self.world)
     self:drawOverlays()
     -- The slip hangs from behind the top bar, so it is drawn first.
-    if not self.ff and not self.modal then hud.drawBanner(self, not self.drag and hud.tip(self) or nil) end
+    if not self.ff and not self.modal then hud.drawBanner(self, not self.drag and (self:overlayLine() or hud.tip(self)) or nil) end
     hud.drawTop(self)
     hud.drawBottom(self)
   end

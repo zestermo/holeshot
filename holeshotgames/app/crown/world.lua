@@ -178,7 +178,7 @@ function W:attach(b)
     end
   end
   self.gfx = true
-  if b.kind == "well" then self.cov = true end
+  if D.BUILD[b.kind].radius then self.cov = true end
 end
 
 -- ticks > 0 starts the building as a site (level 0) that finishes after that many ticks.
@@ -201,7 +201,7 @@ function W:remove(b)
   last.slot = b.slot
   self.list[#self.list] = nil
   self.gfx = true
-  if b.kind == "well" then self.cov = true end
+  if D.BUILD[b.kind].radius then self.cov = true end
 end
 
 -- 1 = joins y-1, 2 = joins x+1, 4 = joins y+1, 8 = joins x-1; matches the road sprites.
@@ -234,22 +234,29 @@ function W:refresh()
   end
   if self.cov then
     self.cov = false
-    local cover = {}
-    for i = 1, NN do cover[i] = 0 end
-    local r = D.BUILD.well.radius
+    -- One map for each thing a home can be in reach of: how many finished buildings of that sort reach each tile.
+    local reach = {}
+    for _, m in ipairs(D.MAPS) do
+      local t = {}
+      for i = 1, NN do t[i] = 0 end
+      reach[m.id] = t
+    end
     for _, b in ipairs(self.list) do
-      if b.kind == "well" and b.level >= 1 then
+      local id = D.REACH[b.kind]
+      if id and b.level >= 1 then
+        local map, r = reach[id], D.BUILD[b.kind].radius
         for dy = -r, r do
           for dx = -r, r do
             local x, y = b.x + dx, b.y + dy
             if dx * dx + dy * dy <= r * r and inside(x, y) then
-              cover[idx(x, y)] = cover[idx(x, y)] + 1
+              map[idx(x, y)] = map[idx(x, y)] + 1
             end
           end
         end
       end
     end
-    self.cover = cover
+    self.reach = reach
+    self.cover = reach.water
   end
 end
 

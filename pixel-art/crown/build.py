@@ -679,6 +679,35 @@ def healer():
     return finish(img)
 
 
+def watch():
+    """Watch post: a stone tower with a timber lookout under a slate cap, and a red pennant."""
+    img, cx, yb = canvas(34, 54)
+    shadow(img, cx + 5, yb - 4, 11, 5)
+    by = yb - 2
+    cuboid(img, cx, by, 7, 7, 17, ROCK, 61)
+    wall_rect(img, cx, by, "left", 2, 5, 0, 6, WOOD[1])
+    wall_rect(img, cx, by, "left", 3, 4, 0, 5, INK)
+    wall_rect(img, cx, by, "right", 3, 4, 9, 13, "#29366f")
+    ly = by - 16
+    cuboid(img, cx, ly, 9, 9, 5, WOOD, 62)
+    wall_rect(img, cx, ly, "left", 2, 7, 2, 4, INK)
+    wall_rect(img, cx, ly, "right", 2, 7, 2, 4, INK)
+    ax, ay = pyramid(img, cx, ly, 9, 9, 5, 6, 1, SLATE, 63)
+    ax, ay = int(round(ax)), int(round(ay))
+    vline(img, ax, ay - 8, ay, WOOD[1])
+    for i, w in enumerate((5, 4, 2)):
+        hline(img, ax + 1, ax + w, ay - 8 + i, "#e43b44" if i < 2 else "#b13e53")
+    return finish(img)
+
+
+def mini_watch():
+    img, cx, yb = canvas(20, 30)
+    cuboid(img, cx, yb - 1, 3, 3, 9, ROCK, 61)
+    cuboid(img, cx, yb - 9, 4, 4, 2, WOOD, 62)
+    pyramid(img, cx, yb - 9, 4, 4, 2, 3, 0, SLATE, 63)
+    return finish(img)
+
+
 def monument():
     """Monument: a pale stone needle on a stepped base, tipped with gold."""
     img, cx, yb = canvas(34, 56)
@@ -941,6 +970,7 @@ def build():
     s["o_store"] = mini_big(ROCK, SHINGLE, False, 31)
     s["school"], s["barracks"], s["exchange"], s["port"] = school(), barracks(), exchange(), port()
     s["healer"], s["monument"] = healer(), monument()
+    s["watch"], s["o_watch"] = watch(), mini_watch()
     s["o_school"] = mini_big(PLASTER, SLATE, False, 41)
     s["o_barracks"] = mini_flat(ROCK, 44)
     s["o_exchange"] = mini_big(MUD, COPPER, False, 47)
@@ -1008,7 +1038,7 @@ def scene(sprites, prefix, tw, n=12):
               (0, 7): "tree2", (1, 8): "tree1", (8, 1): "boulder", (7, 1): "granary", (5, 1): "hall", (0, 5): "tree2",
               (7, 8): "camp", (8, 8): "quarry", (8, 7): "mine", (8, 6): "works", (7, 6): "shop", (4, 1): "store",
               (10, 1): "school", (10, 4): "barracks", (10, 7): "exchange", (10, 10): "port", (6, 10): "healer", (4, 10): "monument",
-              (2, 10): "tree1"}
+              (2, 10): "tree1", (2, 5): "watch"}
     for d in range(2 * n - 1):
         for x in range(max(0, d - n + 1), min(d, n - 1) + 1):
             y = d - x

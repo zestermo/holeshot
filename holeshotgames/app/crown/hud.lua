@@ -75,6 +75,8 @@ function H.tip(game)
   if s.wantsStock and s.zonedInd == 0 then return "Cottages want timber and stone: X, Works" end
   if s.short then return "Workshops lack timber or ore" end
   if s.pop >= 2 * D.SHOP_PEOPLE and s.zonedCom == 0 and s.count.works > 0 then return "Wares need a shop: X, Market" end
+  if s.pop >= 60 and s.tended < 0.3 then return "Few have a healer. Y shows who" end
+  if s.pop >= 80 and s.guarded < 0.5 then return "Thieves are about: X, Watch post" end
   return nil
 end
 
@@ -128,7 +130,7 @@ function H.drawBottom(game)
   elseif game.tool then
     hints = { { "A", D.PLACE[game.tool] and "Place" or "Paint" }, { "B", "Done" }, { "X", "List" } }
   else
-    hints = { { "A", "Look" }, { "X", "Build" }, { "SEL", "World" } }
+    hints = { { "A", "Look" }, { "X", "Build" }, { "Y", game.overlay and D.MAPS[game.overlay].name or "Maps" }, { "SEL", "World" } }
   end
   H.hints(hints, retro.W - 4, BOTTOM + 3, "right")
 end

@@ -42,7 +42,10 @@ local function newStat()
     count = kinds(0), pending = kinds(0),    -- finished and still being built, by kind
     made = goods(), used = goods(),          -- per tick, as of the last one
     supply = kinds(1),                       -- how much of the good each kind of service wanted it got, 0 to 1
-    study = 0, health = 0, muster = 0, fish = 0, lift = 1, halls = 0, pride = 0,   -- what the services give
+    study = 0, muster = 0, fish = 0, lift = 1, halls = 0, pride = 0,   -- what the services give
+    -- Residents with a healer, a school and a guard in reach; the share each can take; and what that makes the town.
+    nearCare = 0, nearSchool = 0, nearGuard = 0, tended = 0, taught = 0, guarded = 1,
+    health = D.HEALTH_BASE + D.HEALTH_WATER * 0.5, learning = 0, safety = 1, taxes = 0, theft = 0,
   }
 end
 
@@ -112,12 +115,27 @@ local function serve(c)
     return count[kind] * labor * (0.5 + 0.5 * supply[kind])
   end
   s.study = power("school") * D.BUILD.school.study
-  s.health = s.pop > 0 and min(1, power("healer") * D.BUILD.healer.serves / s.pop) or 0
+  -- A healer, a school and the watch each take so many people, and only people who live within reach.
+  local pop = s.pop
+  local water = 0.5
+  if pop > 0 then water = s.covered / pop elseif s.homes > 0 then water = s.coveredHomes / s.homes end
+  local guards = D.BUILD.hall.guards + power("watch") * D.BUILD.watch.guards + power("barracks") * D.BUILD.barracks.guards
+  s.tended = pop > 0 and min(1, min(s.nearCare, power("healer") * D.BUILD.healer.serves) / pop) or 0
+  s.taught = pop > 0 and min(1, min(s.nearSchool, power("school") * D.BUILD.school.serves) / pop) or 0
+  s.guarded = pop > 0 and min(1, min(s.nearGuard, guards) / pop) or 1
+  s.health = D.HEALTH_BASE + D.HEALTH_WATER * water + D.HEALTH_CARE * s.tended
+  s.learning = s.taught
+  s.safety = D.SAFE_BASE + (1 - D.SAFE_BASE) * s.guarded
   s.muster = floor(power("barracks") * D.BUILD.barracks.muster + 0.01)
   s.fish = power("port") * D.BUILD.port.fish
   s.lift = 1 + D.BUILD.exchange.lift * min(1, count.exchange) * labor
   s.halls = count.exchange
   s.pride = D.BUILD.monument.mood * min(1, count.monument) * (0.5 + 0.5 * supply.monument)
+end
+
+-- Illness keeps some of the workforce at home.
+local function workers(pop, health)
+  return floor(pop * D.WORKFORCE * (1 - D.HEALTH_WORK * (1 - health)))
 end
 
 -- Counts what the town has right now. Called every tick and after every edit, so the HUD never shows stale numbers.
@@ -129,6 +147,8 @@ function S.survey(w, c)
   local count, pending = s.count, s.pending
   for k in pairs(count) do count[k], pending[k] = 0, 0 end
   local cover = w.cover
+  local care, school, guard = w.reach.care, w.reach.school, w.reach.guard
+  local nearCare, nearSchool, nearGuard = 0, 0, 0
   for _, b in ipairs(w.list) do
     local def = D.BUILD[b.kind]
     if b.kind == "house" then
@@ -136,10 +156,14 @@ function S.survey(w, c)
         homes = homes + 1
         pop = pop + b.pop
         cap = cap + D.HOUSE[b.level].cap
-        if cover[W.idx(b.x, b.y)] > 0 then
+        local i = W.idx(b.x, b.y)
+        if cover[i] > 0 then
           covered = covered + b.pop
           coveredHomes = coveredHomes + 1
         end
+        if care[i] > 0 then nearCare = nearCare + b.pop end
+        if school[i] > 0 then nearSchool = nearSchool + b.pop end
+        if guard[i] > 0 then nearGuard = nearGuard + b.pop end
       else
         pendingCap = pendingCap + D.HOUSE[1].cap
       end
@@ -190,9 +214,15 @@ function S.survey(w, c)
   s.hold = D.STOCK_BASE + count.store * D.BUILD.store.holds
   s.upkeep = (upkeep + w.roadCount * D.ROAD_UPKEEP) * (1 - bonus.upkeep) + pop * D.SERVICES
   if c.governed then s.upkeep = s.upkeep + D.GOV_WAGE + pop * D.GOV_WAGE_HEAD end
-  s.workforce = floor(pop * D.WORKFORCE)
-  s.employed = min(s.workforce, jobs)
+  s.nearCare, s.nearSchool, s.nearGuard = nearCare, nearSchool, nearGuard
   s.taxScore = 1 - c.tax / D.TAX_MAX
+  -- Health decides who can work, and who works decides how well the healers are staffed: so it is worked out
+  -- twice, first as if everyone were well. The same town always comes to the same numbers.
+  s.workforce = workers(pop, 1)
+  staff(c)
+  serve(c)
+  s.workforce = workers(pop, s.health)
+  s.employed = min(s.workforce, jobs)
   staff(c)
   serve(c)
 end
@@ -351,7 +381,7 @@ function S.tick(w, c, rng, done)
       if b.build == 0 then
         b.level = b.level + 1
         w.gfx = true
-        if b.kind == "well" then w.cov = true end
+        if D.BUILD[b.kind].radius then w.cov = true end
         if done then done[#done + 1] = b end
       end
     end
@@ -380,14 +410,12 @@ function S.tick(w, c, rng, done)
   made.timber = count.camp * D.BUILD.camp.rate * labor
   made.stone = count.quarry * D.BUILD.quarry.rate * labor
   made.ore = count.mine * D.BUILD.mine.rate * labor
-  local want = count.works * D.BUILD.works.rate * labor
+  local want = count.works * D.BUILD.works.rate * labor * (1 + D.LEARN_WORKS * s.learning)
   local wrought = min(want, stock.timber, stock.ore)
   made.wares = wrought
   used.timber, used.ore, used.stone = wrought, wrought, 0
-  local demand = s.pop * D.WARES_NEED
-  local bought = min(demand, count.shop * D.BUILD.shop.sells * labor, stock.wares)
-  used.wares = bought
-  -- The services take theirs from what the workshops and shops left.
+  used.wares = 0
+  -- The services take theirs from what the workshops left, and the shops sell what the services left.
   local supply = s.supply
   for _, kind in ipairs(D.SERVICES_LIST) do
     local uses = D.BUILD[kind].uses
@@ -399,6 +427,9 @@ function S.tick(w, c, rng, done)
       supply[kind] = wanted > 0 and got / wanted or 1
     end
   end
+  local demand = s.pop * D.WARES_NEED
+  local bought = min(demand, count.shop * D.BUILD.shop.sells * labor, stock.wares - used.wares)
+  used.wares = used.wares + bought
   local over = 0
   for _, g in ipairs(GOODS) do
     local v = stock[g] + made[g] - used[g]
@@ -412,7 +443,9 @@ function S.tick(w, c, rng, done)
   s.short = want > 0 and wrought < want * 0.5
 
   -- Gold: wage taxes, shop sales and sold surplus in, upkeep out. The treasury never goes below zero.
-  local taxes = s.employed * D.TAX_PER_WORKER * c.tax * (1 + bonus.tax)
+  local due = s.employed * D.TAX_PER_WORKER * c.tax * (1 + bonus.tax)
+  local taxes = due * (1 - D.THEFT * (1 - s.safety))   -- thieves take their share where no one keeps watch
+  s.taxes, s.theft = taxes, due - taxes
   local upkeep = s.upkeep / D.TURN_TICKS
   local price = D.EXPORT_PRICE * c.market * s.lift   -- trade partners and a trade hall pay more for surplus food
   local sales = bought * D.WARES_PRICE
@@ -426,15 +459,16 @@ function S.tick(w, c, rng, done)
   local jobScore = s.workforce > 0 and s.employed / s.workforce or 1
   local waterScore = 0.5
   if s.pop > 0 then waterScore = s.covered / s.pop elseif s.homes > 0 then waterScore = s.coveredHomes / s.homes end
-  local target = min(1, (0.35 + 0.25 * jobScore + 0.2 * waterScore + 0.2 * s.taxScore + D.WARES_MOOD * s.waresScore + s.pride + bonus.happy)
-    * (0.35 + 0.65 * fed))
+  local M = D.MOOD
+  local target = min(1, (M.base + M.jobs * jobScore + M.water * waterScore + M.tax * s.taxScore + M.wares * s.waresScore
+    + M.health * s.health + M.learning * s.learning + M.safety * s.safety + s.pride + bonus.happy) * (0.35 + 0.65 * fed))
   c.happy = c.happy + (target - c.happy) * 0.06
   s.grown, s.need, s.fed, s.jobScore, s.waterScore, s.target = grown, need, fed, jobScore, waterScore, target
 
   -- People: natural growth by mood, newcomers while there are beds, and an exodus when food runs out.
   local vacant = s.cap - s.pop
   local g = max(0, min(1, (c.happy - 0.35) / 0.4))
-  local change = s.pop * (D.GROW_MIN + (D.GROW_MAX + bonus.growth + D.BUILD.healer.growth * s.health - D.GROW_MIN) * g) / D.TURN_TICKS
+  local change = s.pop * (D.GROW_MIN + (D.GROW_MAX + bonus.growth + D.BUILD.healer.growth * s.tended - D.GROW_MIN) * g) / D.TURN_TICKS
   if fed < 0.5 then
     change = change - 0.12
   elseif c.happy > 0.45 and vacant > 0 then
@@ -458,7 +492,7 @@ function S.tick(w, c, rng, done)
     c.popAcc = c.popAcc + 1
     s.pop = s.pop - 1
   end
-  s.workforce = floor(s.pop * D.WORKFORCE)
+  s.workforce = workers(s.pop, s.health)
   s.employed = min(s.workforce, s.jobs)
 
   if c.tick % D.DEV_EVERY == 0 then

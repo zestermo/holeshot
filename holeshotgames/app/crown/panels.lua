@@ -115,7 +115,7 @@ local function ledgerAction(game, m, a)
     end
   elseif a == "a" or a == "y" then
     -- The other page.
-    m.page = (m.page or 1) % 3 + 1
+    m.page = (m.page or 1) % 4 + 1
     m.t = 0.2
     sfx.play("card")
   elseif a == "b" or a == "x" then
@@ -174,15 +174,53 @@ local function storesDraw(game, m)
 end
 
 -- The third page: every service the town has and what it gives just now.
+-- The second page: how well the town lives, and what that changes.
+local function lifeDraw(game, m)
+  local c, s = game.city, game.city.stat
+  local x, y, w, h = 36, 10, 248, 220
+  local ly = paper.open(x, y, w, h, m.t, "Town Life")
+  local function row(label, value, color, lead)
+    retro.text(label, x + 14, ly, { c = lead and paper.ink or paper.faded })
+    retro.text(value, x + w - 14, ly, { c = color or paper.ink, align = "right" })
+    ly = ly + 11
+  end
+  local function grade(v)
+    return v < 0.5 and paper.bad or v >= 0.8 and paper.good or paper.ink
+  end
+  local pop = math.max(1, s.pop)
+  local turn = D.TURN_TICKS
+  row("Health", percent(s.health), grade(s.health), true)
+  row("  Well water in reach", percent(s.waterScore))
+  row("  A healer in reach", percent(s.nearCare / pop))
+  row("  Tended by the healers", percent(s.tended))
+  row("  Fit for work", percent(1 - D.HEALTH_WORK * (1 - s.health)))
+  ly = ly + 4
+  paper.line(x + 12, ly - 3, w - 24)
+  row("Schooling", percent(s.learning), grade(s.learning), true)
+  row("  A school in reach", percent(s.nearSchool / pop))
+  row("  Workshops make", "+" .. round(D.LEARN_WORKS * s.learning * 100) .. "%")
+  ly = ly + 4
+  paper.line(x + 12, ly - 3, w - 24)
+  row("Safety", percent(s.safety), grade(s.safety), true)
+  row("  The watch in reach", percent(s.nearGuard / pop))
+  row("  Guarded", percent(s.guarded))
+  row("  Lost to thieves", "-" .. round(s.theft * turn) .. " gold a turn", s.theft * turn >= 1 and paper.bad or nil)
+  ly = ly + 3
+  retro.text("Y on the map shows who is in reach.", x + 14, ly, { c = paper.note or paper.faded })
+  hud.hints({ { "A", "Stores" }, { "B", "Back" } }, x + w - 12, y + h - 14, "right", paper.ink)
+  paper.close()
+end
+
 local function servicesDraw(game, m)
   local c, s = game.city, game.city.stat
-  local x, y, w, h = 36, 16, 248, 208
+  local x, y, w, h = 36, 10, 248, 220
   local ly = paper.open(x, y, w, h, m.t, "Town Services")
   local turn = D.TURN_TICKS
   local function gives(kind)
     local def = D.BUILD[kind]
     if kind == "school" then return "+" .. round(s.study) .. " study a turn" end
-    if kind == "healer" then return percent(s.health) .. " tended" end
+    if kind == "healer" then return percent(s.tended) .. " tended" end
+    if kind == "watch" then return percent(s.guarded) .. " guarded" end
     if kind == "barracks" then return "+" .. s.muster .. " to the army's size" end
     if kind == "exchange" then return "surplus sells x" .. string.format("%.1f", s.lift) end
     if kind == "monument" then return "+" .. round(s.pride * 100) .. " mood" end
@@ -221,8 +259,9 @@ local function servicesDraw(game, m)
 end
 
 local function ledgerDraw(game, m)
-  if m.page == 2 then return storesDraw(game, m) end
-  if m.page == 3 then return servicesDraw(game, m) end
+  if m.page == 2 then return lifeDraw(game, m) end
+  if m.page == 3 then return storesDraw(game, m) end
+  if m.page == 4 then return servicesDraw(game, m) end
   local c, s = game.city, game.city.stat
   local x, y, w, h = 36, 10, 248, 220
   local ly = paper.open(x, y, w, h, m.t, "Town Ledger")
@@ -237,7 +276,7 @@ local function ledgerDraw(game, m)
   row("Food stored", floor(c.food) .. " of " .. s.storage)
   local net = (s.grown - s.need) * turn
   row("Food a turn", "+" .. round(s.grown * turn) .. " -" .. round(s.need * turn) .. " = " .. signed(net), net < 0)
-  row("Taxes a turn", "+" .. round(s.employed * D.TAX_PER_WORKER * c.tax * (1 + c.bonus.tax) * turn) .. " gold")
+  row("Taxes a turn", "+" .. round((s.taxes > 0 and s.taxes or s.employed * D.TAX_PER_WORKER * c.tax * (1 + c.bonus.tax)) * turn) .. " gold")
   row("Upkeep a turn", "-" .. round(s.upkeep) .. " gold")
   ly = ly + 4
   paper.line(x + 12, ly - 3, w - 24)
@@ -247,6 +286,8 @@ local function ledgerDraw(game, m)
   row("  Enough food", percent(s.fed))
   row("  Light taxes", percent(s.taxScore))
   row("  Wares in the shops", percent(s.waresScore))
+  row("  Health, schools, safety", percent((D.MOOD.health * s.health + D.MOOD.learning * s.learning + D.MOOD.safety * s.safety)
+    / (D.MOOD.health + D.MOOD.learning + D.MOOD.safety)))
   ly = ly + 4
   paper.line(x + 12, ly - 3, w - 24)
   local nudge = math.sin(love.timer.getTime() * 5) * 1.5
@@ -254,7 +295,7 @@ local function ledgerDraw(game, m)
   retro.text("<", x + w - 70 - nudge, ly + 3, { c = c.tax > 0 and paper.wax or paper.faded })
   retro.text(c.tax .. "%", x + w - 40, ly + 3, { c = paper.ink, align = "center" })
   retro.text(">", x + w - 17 + nudge, ly + 3, { c = c.tax < D.TAX_MAX and paper.wax or paper.faded })
-  hud.hints({ { "A", "Stores" }, { "B", "Back" } }, x + w - 12, y + h - 14, "right", paper.ink)
+  hud.hints({ { "A", "Life" }, { "B", "Back" } }, x + w - 12, y + h - 14, "right", paper.ink)
   paper.close()
 end
 
@@ -276,6 +317,17 @@ function P.inspect(game, x, y)
     local watered = w.cover[i] > 0
     add("Residents: " .. b.pop .. " of " .. home.cap)
     add(watered and "Has well water." or "No well in reach.", watered and "lime" or "coral")
+    if s.pop >= 40 then
+      local out = {}
+      if w.reach.care[i] == 0 then out[#out + 1] = "healer" end
+      if w.reach.school[i] == 0 then out[#out + 1] = "school" end
+      if w.reach.guard[i] == 0 then out[#out + 1] = "watch" end
+      if #out == 0 then
+        add("A healer, a school and the watch are in reach.", "lime")
+      else
+        add("Out of reach: " .. table.concat(out, ", ") .. ".", "sun")
+      end
+    end
     if b.build > 0 then
       add("Growing: " .. b.build .. " ticks to go.", "sun")
     elseif b.level < #D.HOUSE then
@@ -304,15 +356,19 @@ function P.inspect(game, x, y)
     add("Stores " .. D.BUILD.granary.storage .. " food. Work for " .. D.BUILD.granary.jobs .. ".")
     add("Upkeep " .. D.BUILD.granary.upkeep .. " gold a turn.")
   elseif b and b.kind == "school" then
-    add("Your scholars gain " .. round(s.study) .. " study a turn from the town's schools.")
+    add("Teaches " .. D.BUILD.school.serves .. " people within " .. D.BUILD.school.radius .. " tiles. " .. round(s.study) .. " study a turn.")
     add(s.supply.school < 0.95 and "Short of wares: half strength." or "Takes 3 wares a turn.", s.supply.school < 0.95 and "coral" or nil)
     add("Upkeep " .. D.BUILD.school.upkeep .. " gold a turn. Work for " .. D.BUILD.school.jobs .. ".")
   elseif b and b.kind == "healer" then
-    add("Tends " .. D.BUILD.healer.serves .. " people. " .. percent(s.health) .. " of the town is tended.", s.health < 0.95 and "sun" or "lime")
-    add("A tended town grows faster and sickens less.")
+    add("Tends " .. D.BUILD.healer.serves .. " people within " .. D.BUILD.healer.radius .. " tiles.")
+    add(percent(s.tended) .. " of the town is tended.", s.tended < 0.95 and "sun" or "lime")
     add("Upkeep " .. D.BUILD.healer.upkeep .. " gold a turn. Work for " .. D.BUILD.healer.jobs .. ".")
+  elseif b and b.kind == "watch" then
+    add("Guards " .. D.BUILD.watch.guards .. " people within " .. D.BUILD.watch.radius .. " tiles.")
+    add(percent(s.guarded) .. " of the town is guarded.", s.guarded < 0.95 and "sun" or "lime")
+    add("Upkeep " .. D.BUILD.watch.upkeep .. " gold a turn. Work for " .. D.BUILD.watch.jobs .. ".")
   elseif b and b.kind == "barracks" then
-    add("The army may be " .. s.muster .. " larger for this town's barracks.")
+    add("The army may be " .. s.muster .. " larger. Guards " .. D.BUILD.barracks.guards .. " people.")
     add(s.supply.barracks < 0.95 and "Short of ore: half strength." or "Takes 3 ore a turn.", s.supply.barracks < 0.95 and "coral" or nil)
     add("Upkeep " .. D.BUILD.barracks.upkeep .. " gold a turn. Work for " .. D.BUILD.barracks.jobs .. ".")
   elseif b and b.kind == "exchange" then
