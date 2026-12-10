@@ -255,8 +255,30 @@ function R.baseIncome(r, id)
 end
 
 -- Everything the player's discoveries change, as one table of shares and counts (see crown.tech).
+-- How many lands of each kind count towards its prize: those beyond the home land, up to the cap.
+function R.prizes(r)
+  local n = {}
+  for _, t in ipairs(r.atlas.terr) do
+    if t.owner == ME and t.id ~= r.home then n[t.terrain] = min(D.PRIZE_CAP, (n[t.terrain] or 0) + 1) end
+  end
+  return n
+end
+
+-- Gold carried off from a land taken in battle.
+function R.plunder(r, t)
+  local P = D.PLUNDER
+  local gold = P.base + P.dev * t.dev + P.yield * D.LAND[t.terrain].yield
+  local n = r.nations[t.owner]
+  if not n then return floor(gold / 2) end
+  return gold * (n.capital == t.id and P.capital or 1)
+end
+
 function R.bonus(r)
   local b = Tech.bonus(r.tech)
+  for terrain, n in pairs(R.prizes(r)) do
+    local prize = D.LAND[terrain].prize
+    b[prize.key] = b[prize.key] + prize.per * n
+  end
   for _, p in ipairs(D.POLICIES) do
     if r.policy[p.id] then
       for k, v in pairs(p.fx) do b[k] = b[k] + v end
@@ -758,8 +780,11 @@ function R.settle(r, fight, att, def)
   local from, to = fight.from, fight.to
   if def <= 0 and att > 0 then
     local old = to.owner
+    -- Plunder is banked with the raids' loot when the turn is closed.
+    fight.plunder = R.plunder(r, to)
+    r.loot = r.loot + fight.plunder
     R.capture(r, to, ME, att)
-    say(r, "You took " .. to.name .. (old > 0 and (" from " .. r.nations[old].name) or "") .. ".", "night", true)
+    say(r, "You took " .. to.name .. (old > 0 and (" from " .. r.nations[old].name) or "") .. " and " .. fight.plunder .. " gold in plunder.", "night", true)
     return true
   end
   to.army = max(def, 0)

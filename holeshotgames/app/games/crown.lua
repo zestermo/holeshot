@@ -20,6 +20,7 @@ local Events = require("crown.events")
 local Goals = require("crown.goals")
 local Tech = require("crown.tech")
 local Lessons = require("crown.lessons")
+local life = require("crown.life")
 
 local N = D.N
 -- Three saved games. The first keeps the name the only save used to have.
@@ -868,6 +869,7 @@ function G:update(dt)
     if self.toast.t <= 0 then self.toast = nil end
   end
   if self.lesson and not self.ff then Lessons.update(self) end
+  if self.screen == "city" then life.update(self, dt) end
   if not self.ff then
     self.revealT = (self.revealT or 0) - dt
     if self.revealT <= 0 then
@@ -1037,6 +1039,7 @@ function G:draw()
     retro.gradient(0, 0, retro.W, retro.H, "navy", "night", 0.5)
     view.drawMap(self.world, self.city)
     view.drawGlints(self.world)
+    life.draw(self)
     self:drawOverlays()
     -- The slip hangs from behind the top bar, so it is drawn first.
     if not self.ff and not self.modal then hud.drawBanner(self, not self.drag and (self:overlayLine() or hud.tip(self)) or nil) end

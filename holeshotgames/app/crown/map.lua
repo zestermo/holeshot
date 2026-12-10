@@ -753,6 +753,22 @@ local function finish(game, m, retreat)
   m.phase, m.retreat, m.overT = "over", retreat, m.t
   m.won = Realm.settle(game.realm, m.fight, m.att, m.def)
   game.realm.atlas:flush()
+  -- What the victory was for, read out under the seal.
+  local r, to = game.realm, m.fight.to
+  m.lines = {}
+  if m.won then
+    local prize, had = D.LAND[to.terrain].prize, 0
+    for _, t in ipairs(r.atlas.terr) do
+      if t.owner == ME and t.id ~= r.home and t.id ~= to.id and t.terrain == to.terrain then had = had + 1 end
+    end
+    local lands, all = #Realm.lands(r, ME), #r.atlas.terr
+    m.lines[1] = { "Plunder: +" .. (m.fight.plunder or 0) .. " gold", paper.note }
+    m.lines[2] = had < D.PRIZE_CAP and { D.LAND[to.terrain].name .. " land: " .. prize.text, paper.good }
+      or { "You hold all the " .. D.LAND[to.terrain].name:lower() .. " that helps", paper.faded }
+    m.lines[3] = { lands .. " of " .. math.ceil(all * 0.6) .. " lands for a Conqueror's crown", paper.faded }
+  else
+    m.lines[1] = { max(0, m.att) .. " came home", paper.ink }
+  end
   sfx.play(m.won and "win" or "lose")
   if m.won then
     fx.burst(160, 110, "sun", 24, 90, 160)
@@ -774,10 +790,11 @@ local function battleUpdate(game, m, dt)
     m.clock = m.clock - dt
     if m.clock <= 0 then
       m.att, m.def = m.att - m.lostA, m.def - m.lostD
+      m.fallA, m.fallD, m.fallT = m.lostA, m.lostD, m.t
       m.phase, m.clock = "shown", m.auto and 0.22 or 0.5
       sfx.play("hit", 0.9 + love.math.random() * 0.2)
-      if m.lostD > 0 then fx.burst(234, 98, "coral", 6 * m.lostD, 60, 140) end
-      if m.lostA > 0 then fx.burst(86, 98, "coral", 6 * m.lostA, 60, 140) end
+      if m.lostD > 0 then fx.burst(196, 186, "coral", 6 * m.lostD, 60, 140) end
+      if m.lostA > 0 then fx.burst(124, 186, "coral", 6 * m.lostA, 60, 140) end
     end
   elseif m.phase == "shown" then
     m.clock = m.clock - dt
@@ -1134,6 +1151,7 @@ local function drawInfo(game)
   if t.owner == ME then row(Realm.free(r, t) .. " can march", paper.faded) end
   row("Walls " .. t.fort .. " of " .. D.FORT_MAX)
   row("Pays " .. (land.yield + t.dev * D.DEV_YIELD) .. " gold")
+  if t.id ~= r.home then row("Gives " .. land.prize.text, t.owner == ME and paper.good or paper.note) end
   if t.owner == 0 and Realm.touches(r, t) then
     local cost = Realm.claimCost(t)
     row("Claim for " .. cost, cost > game.capital.gold and paper.bad or paper.note)
@@ -1245,6 +1263,39 @@ function M.draw(game)
   love.graphics.draw(a:outline(sel), sel.x0, sel.y0)
   love.graphics.pop()
 
+  -- Orders on the march: soldiers filing from the land they leave towards the land they are bound for.
+  local mine = r.nations[ME].color
+  for _, o in ipairs(r.orders) do
+    local from, to = o.from and terr[o.from], terr[o.to]
+    if from and to and (o.kind == "attack" or o.kind == "raid" or o.kind == "move") then
+      local x1, y1, x2, y2 = ox + from.cx * z, oy + from.cy * z, ox + to.cx * z, oy + to.cy * z
+      for j = 0, 3 do
+        local p = 0.15 + ((time * 0.35 + j * 0.12) % 0.6)
+        local px, py = floor(x1 + (x2 - x1) * p), floor(y1 + (y2 - y1) * p) - (floor(time * 6 + j) % 2)
+        retro.rect(px - 1, py + 3, 4, 1, "black", 0.3)
+        love.graphics.setColor(mine[1], mine[2], mine[3], 1)
+        love.graphics.rectangle("fill", px, py, 2, 3)
+        retro.rect(px, py - 2, 2, 2, "cream", 1)
+        retro.rect(px + 2, py - 3, 1, 6, o.kind == "move" and "bark" or "white", 1)
+      end
+    end
+  end
+  -- A caravan plods between your capital and each one you trade with.
+  local home = terr[r.home]
+  for j = 2, #r.nations do
+    local n = r.nations[j]
+    if n.alive and r.dip[ME][j].trade >= 0 then
+      local cap = terr[n.capital]
+      local p = (time * 0.07 + j * 0.37) % 2
+      if p > 1 then p = 2 - p end
+      local px = floor(ox + (home.cx + (cap.cx - home.cx) * p) * z)
+      local py = floor(oy + (home.cy + (cap.cy - home.cy) * p) * z) - (floor(time * 5 + j) % 2)
+      retro.rect(px - 2, py + 2, 6, 1, "black", 0.3)
+      retro.rect(px - 2, py - 1, 4, 3, "bark", 1)
+      retro.rect(px - 2, py - 3, 4, 2, "cream", 1)
+      retro.rect(px + 3, py, 1, 2, "gold", 1)
+    end
+  end
   for _, t in ipairs(terr) do
     local sx, sy = ox + t.cx * z, oy + t.cy * z
     if sx > -16 and sx < PANEL_X + 12 and sy > TOP - 4 and sy < BOTTOM + 8 then counter(game, t, sx, sy) end
@@ -1457,9 +1508,59 @@ end
 
 local ATT_DIE, DEF_DIE = { 0.95, 0.6, 0.55 }, { 0.62, 0.74, 0.95 }
 
+-- One soldier of the battle scene, five units wide and eight tall, facing dir (1 is right). down: 0 standing
+-- to 1 lying where he fell.
+local function soldier(x, y, col, dir, step, down)
+  local g = love.graphics
+  if down > 0 then
+    g.setColor(col[1], col[2], col[3], 1 - down * 0.8)
+    g.rectangle("fill", x - 1, y + 6, 7, 2)
+    g.setColor(0.95, 0.9, 0.78, 1 - down * 0.8)
+    g.rectangle("fill", x + (dir > 0 and -2 or 6), y + 6, 2, 2)
+    return
+  end
+  g.setColor(0, 0, 0, 0.2)
+  g.rectangle("fill", x, y + 8, 5, 1)
+  g.setColor(0.2, 0.17, 0.15, 1)
+  g.rectangle("fill", x + 1 + (step and 1 or 0), y + 6, 1, 2)
+  g.rectangle("fill", x + 3 - (step and 1 or 0), y + 6, 1, 2)
+  g.setColor(col[1], col[2], col[3], 1)
+  g.rectangle("fill", x + 1, y + 3, 3, 3)
+  g.setColor(0.95, 0.85, 0.72, 1)
+  g.rectangle("fill", x + 1, y + 1, 3, 2)
+  g.setColor(0.55, 0.6, 0.66, 1)
+  g.rectangle("fill", x + 1, y, 3, 1)
+  local sx = x + (dir > 0 and 5 or -1)
+  g.setColor(0.42, 0.29, 0.19, 1)
+  g.rectangle("fill", sx, y - 2, 1, 9)
+  g.setColor(0.9, 0.92, 0.95, 1)
+  g.rectangle("fill", sx, y - 3, 1, 2)
+end
+
+local MILITIA = { 0.36, 0.4, 0.34 }   -- the colour of a land's own defenders when it has no ruler
+
+-- One side's ranks: up to fifteen soldiers in three rows of five, the front file nearest the middle. The men lost
+-- in the last round lie where they fell for a moment. Drawn in the field's own units, twice the screen's.
+local function ranks(m, n, fallen, front, col, dir, time)
+  local lunge = 0
+  if m.phase == "roll" then lunge = math.sin(min(1, 1 - m.clock / (m.rollT or 0.5)) * math.pi) * 4 end
+  local age = m.t - (m.fallT or -9)
+  for k = 1, min(15, n + (age < 0.7 and fallen or 0)) do
+    local file, row = (k - 1) % 5, floor((k - 1) / 5)
+    local sx, sy = front - dir * (file * 8 + row * 3), row * 7
+    if k > n then
+      soldier(sx - (dir > 0 and 5 or 0), sy, col, dir, false, min(1, age / 0.7))
+    else
+      local near = file < 2 and lunge * (1 - file * 0.4) or 0
+      local hop = (math.sin(time * 4 + k * 1.7) > 0.8) and 1 or 0
+      soldier(floor(sx + dir * near) - (dir > 0 and 5 or 0), sy - hop, col, dir, near > 1 and floor(time * 12) % 2 == 0, 0)
+    end
+  end
+end
+
 local function battleDraw(game, m)
   local r, f = game.realm, m.fight
-  local x, y, w, h = 40, 20, 240, 202
+  local x, y, w, h = 40, 8, 240, 224
   local y0 = paper.open(x, y, w, h, m.t, "Battle for " .. f.to.name)
   local time = love.timer.getTime()
   local lx, rx = x + 46, x + w - 46
@@ -1488,16 +1589,10 @@ local function battleDraw(game, m)
     skin.head("vs", x + w / 2, y0 + 12, { align = "center", c = paper.faded })
   end
 
-  local ly = y0 + 62
+  local ly = y0 + 68
   paper.line(x + 10, ly - 5, w - 20)
-  for k, note in ipairs(f.notes) do
-    if k <= 4 then
-      retro.text(note, x + w / 2, ly, { c = paper.faded, align = "center" })
-      ly = ly + 10
-    end
-  end
   if m.phase == "over" then
-    -- The outcome is sealed: green wax for a land won, red for a defeat, brass for a retreat.
+    -- The outcome is sealed: green wax for a land won, red for a defeat, brass for a retreat. Under it, what was won.
     local age = m.t - (m.overT or m.t)
     local text, color, wax = "Defeat", paper.bad, nil
     if m.won then
@@ -1505,11 +1600,45 @@ local function battleDraw(game, m)
     elseif m.retreat then
       text, color, wax = "Retreat", paper.note, retro.pal.gold
     end
-    local ry = y0 + 106
+    local ry = y0 + 66
     skin.head(text, x + w / 2 + 10, ry, { align = "center", c = color, a = clamp(age * 6, 0, 1) })
     paper.stamp(x + w / 2 - retro.displayWidth("crown_head", text) / 2 - 3, ry + 8, age, 1.3, wax)
-    retro.text(m.won and (f.to.name .. " is yours") or (max(0, m.att) .. " came home"), x + w / 2, ry + 21,
-      { c = paper.ink, align = "center", a = clamp((age - 0.15) * 6, 0, 1) })
+    for k, line in ipairs(m.lines or {}) do
+      retro.text(line[1], x + w / 2, ry + 9 + k * 10, { c = line[2], align = "center", a = clamp((age - 0.15 * k) * 6, 0, 1) })
+    end
+  else
+    for k, note in ipairs(f.notes) do
+      if k <= 4 then
+        retro.text(note, x + w / 2, ly, { c = paper.faded, align = "center" })
+        ly = ly + 10
+      end
+    end
+  end
+
+  -- The field: both armies drawn up at twice the size, and the land's walls before the defenders.
+  local fy = y0 + 124
+  retro.rect(x + 10, fy + 46, w - 20, 1, "bark", 0.4)
+  love.graphics.push()
+  love.graphics.translate(x + w / 2, fy)
+  love.graphics.scale(2)
+  ranks(m, max(0, m.att), m.fallA or 0, -12, r.nations[ME].color, 1, time)
+  ranks(m, max(0, m.def), m.fallD or 0, 12, foe and foe.color or MILITIA, -1, time)
+  if f.to.fort > 0 then
+    -- A course of stone for each level of the walls, with a battlement on top.
+    local tall = 7 + f.to.fort * 5
+    local top = 23 - tall
+    retro.rect(3, top, 7, tall, "steel", 1)
+    retro.rect(4, top + 1, 5, tall - 1, "silver", 1)
+    for k = 1, f.to.fort + 1 do
+      retro.rect(4, top + 1 + (k - 1) * 5, 5, 1, "white", 0.7)
+      retro.rect(4 + (k % 2) * 2, top + 4 + (k - 1) * 5, 1, 2, "steel", 0.6)
+    end
+    retro.rect(3, top - 2, 2, 2, "steel", 1)
+    retro.rect(8, top - 2, 2, 2, "steel", 1)
+  end
+  love.graphics.pop()
+
+  if m.phase == "over" then
     hud.hints({ { "A", "Go on" } }, x + w / 2, y + h - 14, "center", paper.ink)
   elseif m.phase == "ready" then
     hud.hints({ { "A", "Roll" }, { "X", "Fight on" }, { "B", "Retreat" } }, x + w / 2, y + h - 14, "center", paper.ink)

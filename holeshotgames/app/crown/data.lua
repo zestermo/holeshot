@@ -21,6 +21,7 @@ D.ZONE_NAME = { "Housing plot", "Farm plot", "Works plot", "Market plot" }
 D.START_GOLD, D.START_FOOD = 350, 60
 D.COST = { road = 3, zone = { 2, 1, 4, 4 }, trees = 3, demolish = 2, unroad = 1, bridge = 20 }   -- bridge: a road tile over water
 D.CONFIRM_COST = 40    -- a painted job dearer than this waits for a second A press
+D.FOLK_PEOPLE, D.FOLK_MAX = 5, 36   -- one walker on the roads for this many people, and the most there may be
 D.MAX_DRAG = 24        -- longest side of a painted rectangle or road, in tiles
 
 D.RES_REACH, D.FARM_REACH, D.BUILD_REACH, D.REACH_MAX = 2, 3, 2, 3
@@ -177,19 +178,19 @@ D.TOOLS = {
     text = "Must touch water. Fishing boats land 18 food a turn." },
   { id = "monument", name = "Monument", price = D.BUILD.monument.cost, icon = "o_monument", half = true,
     text = "Lifts the town's mood by 5 points and the land value within 10 tiles." },
-  { id = "clear", name = "Clear", icon = "i_clear",
+  { id = "clear", name = "Clear", icon = "i_clear", big = "t_clear",
     text = "Removes roads, plots, buildings and trees." },
-  { id = "ledger", name = "Town ledger", icon = "i_ledger",
+  { id = "ledger", name = "Town ledger", icon = "i_ledger", big = "t_ledger",
     text = "Taxes, food, work and the mood of the town." },
-  { id = "alerts", name = "Alerts", icon = "i_alert",
+  { id = "alerts", name = "Alerts", icon = "i_alert", big = "t_alerts",
     text = "What needs you, in every town. A takes you there." },
-  { id = "governor", name = "Governor", icon = "i_gov", lock = "governor",
+  { id = "governor", name = "Governor", icon = "i_gov", big = "t_govern", lock = "governor",
     text = "Leave this town to a governor, within a spending limit." },
-  { id = "research", name = "Research", icon = "i_lore",
+  { id = "research", name = "Research", icon = "i_lore", big = "t_study",
     text = "Choose what your scholars study. Each discovery changes a rule for good." },
-  { id = "lessons", name = "Lessons", icon = "i_lore",
+  { id = "lessons", name = "Lessons", icon = "i_lore", big = "t_lesson",
     text = "Starts the advisor's nine lessons, or puts them away." },
-  { id = "finish", name = "Finish turn", icon = "i_time",
+  { id = "finish", name = "Finish turn", icon = "i_time", big = "t_end",
     text = "Runs the rest of this turn at once." },
 }
 D.TOOL = {}
@@ -232,14 +233,19 @@ D.LEVELS = {
 D.MIN_ISLE = 10            -- landmasses smaller than this many cells sink
 
 -- yield: gold a turn; def: added to the defender's best die; reroll: low defender dice rolled again.
+-- prize: what each such land beyond the home land does for the whole realm, up to D.PRIZE_CAP of a kind.
 D.LAND = {
-  plains = { name = "Plains", yield = 5, def = 0, reroll = 0, glyph = nil },
-  forest = { name = "Forest", yield = 4, def = 0, reroll = 1, glyph = "w_tree" },
-  hills = { name = "Hills", yield = 4, def = 1, reroll = 0, glyph = "w_hill" },
-  mountains = { name = "Mountains", yield = 2, def = 1, reroll = 1, glyph = "w_peak" },
-  desert = { name = "Desert", yield = 2, def = 0, reroll = 0, glyph = "w_dune" },
-  tundra = { name = "Tundra", yield = 2, def = 0, reroll = 0, glyph = "w_dune" },
+  plains = { name = "Plains", yield = 5, def = 0, reroll = 0, glyph = nil, prize = { key = "farm", per = 0.04, text = "farms +4%" } },
+  forest = { name = "Forest", yield = 4, def = 0, reroll = 1, glyph = "w_tree", prize = { key = "craft", per = 0.04, text = "works +4%" } },
+  hills = { name = "Hills", yield = 4, def = 1, reroll = 0, glyph = "w_hill", prize = { key = "tax", per = 0.03, text = "taxes +3%" } },
+  mountains = { name = "Mountains", yield = 2, def = 1, reroll = 1, glyph = "w_peak", prize = { key = "lore", per = 0.04, text = "study +4%" } },
+  desert = { name = "Desert", yield = 2, def = 0, reroll = 0, glyph = "w_dune", prize = { key = "trade", per = 0.06, text = "trade +6%" } },
+  tundra = { name = "Tundra", yield = 2, def = 0, reroll = 0, glyph = "w_dune", prize = { key = "store", per = 25, text = "food stores +25" } },
 }
+D.PRIZE_CAP = 5
+-- Gold carried off when a land is taken in battle: more from a developed land, three times as much from a capital,
+-- half from a land with no ruler.
+D.PLUNDER = { base = 12, dev = 10, yield = 4, capital = 3 }
 
 -- kind: merchant, conqueror, scholar or diplomat. charge is the emblem on the shield, so nations differ by more than colour.
 D.NATIONS = {

@@ -1105,6 +1105,17 @@ ICONS = {
     "i_lore": [".........", "OOOO.OOOO", "OCCCOCCCO", "OCDCOCDCO", "OCCCOCCCO", "OCDCOCDCO", "OCCCOCCCO", "OOOOOOOOO", "........."],
 }
 
+# The tray's Town tab and the Clear tool: sixteen units square, in the icon colours.
+BIG = {
+    "t_ledger": ["................", "................", "..OOOOOO.OOOOOO.", ".OCCCCCCOCCCCCCO", ".OCXXXXCOCXXXXCO", ".OCCCCCCOCCCCCCO", ".OCXXXCCOCXXXXCO", ".OCCCCCCOCCCCCCO", ".OCXXXXCOCXXCCCO", ".OCCCCCCOCCCCCCO", ".OCXXCCCOCYYYYCO", ".OCCCCCCOCCCCCCO", ".OOOOOOOOOOOOOOO", ".OKKKKKKOKKKKKKO", "..OOOOOO.OOOOOO.", "................"],
+    "t_alerts": ["................", ".......OO.......", "......OYYO......", ".....OYYYYO.....", "....OYWYYYDO....", "....OYWYYYDO....", "...OYWYYYYYDO...", "...OYWYYYYYDO...", "...OYWYYYYYDO...", "..OYWYYYYYYYDO..", "..OYYYYYYYYYDO..", ".OYYYYYYYYYYYDO.", ".OOOOOOOOOOOOOO.", "......ORRO......", ".......OO.......", "................"],
+    "t_study": ["................", ".....OOOOOO.....", "......OHHO......", "......OHHO......", "......OHHO......", "......OHHO......", ".....OHHHHO.....", "....OHHHHHHO....", "....OBBBBBBO....", "...OBBHBBBBBO...", "...OBBBBBHBBO...", "..OBBBBBBBBBBO..", "..OBBHBBBBBBNO..", "..ONNNNNNNNNNO..", "...OOOOOOOOOO...", "................"],
+    "t_govern": ["................", "................", "..O....OO....O..", ".OYO..OYYO..OYO.", ".OYO..OYYO..OYO.", ".OYYO.OYYO.OYYO.", ".OYYYOYYYYOYYYO.", ".OYWYYYWYYYYWDO.", ".OYWYYYWYYYYYDO.", ".OYYYYYYYYYYDDO.", ".OOOOOOOOOOOOOO.", ".ORYYBYYGYYRYDO.", ".OYYYYYYYYYYDDO.", ".OOOOOOOOOOOOOO.", "................", "................"],
+    "t_lesson": ["................", "..OOOOOOOOOOOO..", ".OCCCCCCCCCCCTO.", ".OTOOOOOOOOOOTO.", "..OCCCCCCCCCCO..", "..OCXXXXXXXCCO..", "..OCCCCCCCCCCO..", "..OCXXXXXCCCCO..", "..OCCCCCCCCCCO..", "..OCXXXXXXXXCO..", "..OCCCCCCCCCCO..", "..OCXXXXCCRRCO..", ".OOOOOOOOOORRO..", ".OCCCCCCCCCCTO..", "..OOOOOOOOOOO...", "................"],
+    "t_end": ["................", "..OOOOOOOOOOOO..", "..OXXXXXXXXXXO..", "...OHHHHHHHHO...", "...OHYYYYYYHO...", "....OHYYYYHO....", ".....OHYYHO.....", "......OYYO......", "......OHYO......", ".....OHHYHO.....", "....OHHYYHHO....", "...OHHYYYYHHO...", "...OHYYYYYYHO...", "..OXXXXXXXXXXO..", "..OOOOOOOOOOOO..", "................"],
+    "t_clear": ["................", "................", "..OO........OO..", ".ORRO......ORRO.", ".ORRRO....ORRRO.", "..ORRRO..ORRRO..", "...ORRROORRRO...", "....ORRRRRRO....", ".....ORRRRO.....", "....ORRRRRRO....", "...ORRROORRRO...", "..ORRRO..ORRRO..", ".ORRRO....ORRRO.", ".ORRO......ORRO.", "..OO........OO..", "................"],
+}
+
 
 # World-map pieces. The shield and dice are white so the game can tint them; the w_ch charges sit on a shield.
 WORLD = {
@@ -1233,7 +1244,7 @@ def build():
     s["o_site"], s["o_well"] = mini_site(), mini_well()
     s["o_granary"] = mini_big(WOOD, THATCH, False, 8)
     s["o_hall"] = mini_big(PLASTER, SHINGLE, True, 12)
-    for name, rows in list(ICONS.items()) + list(WORLD.items()):
+    for name, rows in list(ICONS.items()) + list(BIG.items()) + list(WORLD.items()):
         s[name] = icon(rows)
     for n in range(1, 7):
         s[f"w_die{n}"] = die(n)

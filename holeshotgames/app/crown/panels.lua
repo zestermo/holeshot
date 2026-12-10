@@ -70,7 +70,7 @@ local trayArt = {}
 local function art(tool)
   local name = trayArt[tool.id]
   if not name then
-    name = tool.icon
+    name = tool.big or tool.icon
     local big = name:match("^o_(.+)$")
     if big and not tool.half then
       local bw, bh = view.size(big)
