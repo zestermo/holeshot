@@ -10,6 +10,7 @@ local sim = require("crown.sim")
 local view = require("crown.view")
 local hud = require("crown.hud")
 local paper = require("crown.paper")
+local Lessons = require("crown.lessons")
 
 local P = {}
 
@@ -41,58 +42,112 @@ end
 
 ---------------------------------------------------------------- build list
 
-function P.catalog(game)
-  local sel = 1
-  for k, t in ipairs(D.TOOLS) do
-    if t.id == game.lastPick then sel = k end
+-- The tools on the tray's tab that the realm has grown into.
+local function fill(game, m)
+  m.list = {}
+  for _, t in ipairs(D.TRAY[m.tab]) do
+    if not t.lock or game.known[t.lock] then m.list[#m.list + 1] = t end
   end
-  return { kind = "catalog", sel = sel, top = 1, t = 0 }
+  m.sel = math.max(1, math.min(m.sel, #m.list))
 end
 
-local CATALOG_ROWS = 10
+function P.catalog(game)
+  -- Opens on the tool a running lesson asks for, or else on the one picked last.
+  local step = game.lesson and Lessons.STEPS[game.lesson]
+  local tool = D.TOOL[step and step.tool or game.lastPick or "road"]
+  local m = { kind = "catalog", tab = tool and tool.tab or 1, sel = 1, t = 0, hop = 0 }
+  fill(game, m)
+  for k, t in ipairs(m.list) do
+    if t == tool then m.sel = k end
+  end
+  return m
+end
 
+local COLS, CELL_W, CELL_H = 6, 40, 46
+
+-- The picture for a tool in the tray: the full-size sprite where one fits the cell, else its small one.
+local trayArt = {}
+local function art(tool)
+  local name = trayArt[tool.id]
+  if not name then
+    name = tool.icon
+    local big = name:match("^o_(.+)$")
+    if big and not tool.half then
+      local bw, bh = view.size(big)
+      if bw <= CELL_W - 4 and bh <= 32 then name = big end
+    end
+    trayArt[tool.id] = name
+  end
+  return name
+end
+
+-- L1 and R1 turn the tabs; the D-pad walks the pictures.
 local function catalogAction(game, m, a)
-  if a == "up" or a == "down" then
-    m.sel = a == "up" and (m.sel - 2) % #D.TOOLS + 1 or m.sel % #D.TOOLS + 1
-    sfx.play("card")
+  local n = #m.list
+  local to
+  if a == "l" or a == "r" then
+    m.tab = (m.tab + (a == "l" and -2 or 0)) % #D.TABS + 1
+    fill(game, m)
+    m.hop = 1
+    sfx.play("card", 1.15)
+  elseif a == "left" or a == "right" then
+    to = (m.sel + (a == "left" and -2 or 0)) % n + 1
+  elseif a == "up" then
+    if m.sel > COLS then to = m.sel - COLS end
+  elseif a == "down" then
+    if m.sel <= COLS and n > COLS then to = math.min(n, m.sel + COLS) end
   elseif a == "a" then
     sfx.play("place")
-    game:choose(D.TOOLS[m.sel].id)
+    game:choose(m.list[m.sel].id)
   elseif a == "b" or a == "x" then
     close(game)
+  end
+  if to and to ~= m.sel then
+    m.sel, m.hop = to, 1
+    sfx.play("card")
   end
 end
 
 local function catalogDraw(game, m)
-  local n, rowH = math.min(#D.TOOLS, CATALOG_ROWS), 13
-  if m.sel < m.top then m.top = m.sel elseif m.sel > m.top + n - 1 then m.top = m.sel - n + 1 end
-  local x, w = 50, 220
-  local h = 33 + n * rowH + 8 + 30 + 18
+  m.hop = math.max(0, (m.hop or 0) - love.timer.getDelta() * 7)
+  local list = m.list
+  local gold = game.city.gold
+  local x, w = 28, 264
+  local h = 33 + 15 + 2 * CELL_H + 8 + 12 + 30 + 18
   local y = floor((retro.H - h) / 2) + 1
   local y0 = paper.open(x, y, w, h, m.t, "Build")
-  local my = paper.marker(m, m.sel, x + 13, y0 + (m.sel - m.top) * rowH, rowH)
-  if m.top > 1 then retro.text("^", x + w - 10, y0 - 9, { c = paper.faded }) end
-  if m.top + n - 1 < #D.TOOLS then retro.text("~", x + w - 10, y0 + n * rowH - 1, { c = paper.faded }) end
-  for row = 1, n do
-    local k = m.top + row - 1
-    local tool = D.TOOLS[k]
-    local ry = y0 + (row - 1) * rowH
+  for k, name in ipairs(D.TABS) do
+    local cx = x + w / 2 + (k - 2) * 78
+    retro.text(name, cx, y0 - 3, { c = k == m.tab and paper.wax or paper.faded, align = "center" })
+    if k == m.tab then paper.line(cx - retro.width(name) / 2, y0 + 7, retro.width(name)) end
+  end
+  local gx, gy = x + 12, y0 + 15
+  for k, tool in ipairs(list) do
+    local cx, cy = gx + (k - 1) % COLS * CELL_W, gy + floor((k - 1) / COLS) * CELL_H
     local on = k == m.sel
-    local iw, ih = view.size(tool.icon)
-    local sc = tool.half and 0.5 or 1
-    view.plain(tool.icon, x + 24 + (20 - iw * sc) / 2, ry + (rowH - 1 - ih * sc) / 2, 1, sc)
-    retro.text(tool.name, x + 50, ry + 2, { c = on and paper.wax or paper.ink })
-    if tool.price then
-      retro.text(tool.price .. " gold", x + w - 12, ry + 2, { c = tool.price > game.city.gold and paper.bad or paper.faded, align = "right" })
+    local lift = 0
+    if on then
+      retro.rect(cx, cy, CELL_W - 2, CELL_H - 2, "sun", 0.4)
+      retro.rect(cx, cy + CELL_H - 3, CELL_W - 2, 1, "bark", 0.7)
+      lift = 1 + floor(m.hop * 3 + 0.5)
     end
+    local name = art(tool)
+    local iw, ih = view.size(name)
+    view.plain(name, cx + floor((CELL_W - 2 - iw) / 2), cy + 33 - ih - lift)
+    local dear = tool.price and tool.price > gold
+    retro.text(tool.short, cx + (CELL_W - 2) / 2, cy + 34, { c = on and paper.wax or dear and paper.bad or paper.ink, align = "center" })
   end
-  paper.underline(m, x + 50, my + rowH - 1, retro.width(D.TOOLS[m.sel].name))
-  local ty = y0 + n * rowH + 7
+  local tool = list[m.sel]
+  local ty = gy + 2 * CELL_H + 6
   paper.line(x + 10, ty - 4, w - 20)
-  for k, line in ipairs(retro.wrap(D.TOOLS[m.sel].text, w - 24)) do
-    if k <= 3 then retro.text(line, x + 12, ty + (k - 1) * 10, { c = paper.ink }) end
+  retro.text(tool.name, x + 12, ty, { c = paper.wax })
+  if tool.price then
+    retro.text(tool.price .. " gold" .. (tool.per and " a tile" or ""), x + w - 12, ty, { c = tool.price > gold and paper.bad or paper.faded, align = "right" })
   end
-  hud.hints({ { "A", "Choose" }, { "B", "Back" } }, x + w - 12, y + h - 14, "right", paper.ink)
+  for k, line in ipairs(retro.wrap(tool.text, w - 24)) do
+    if k <= 3 then retro.text(line, x + 12, ty + 2 + k * 10, { c = paper.ink }) end
+  end
+  hud.hints({ { "L1", "" }, { "R1", "Tab" }, { "A", "Choose" }, { "B", "Back" } }, x + w - 12, y + h - 14, "right", paper.ink)
   paper.close()
 end
 
@@ -102,22 +157,25 @@ function P.ledger()
   return { kind = "ledger", t = 0 }
 end
 
+-- Which of the three tax steps the town is on.
+local function taxLevel(c)
+  for k, level in ipairs(D.TAX_LEVELS) do
+    if level.rate == c.tax then return k end
+  end
+  return 2
+end
+
 local function ledgerAction(game, m, a)
   local c = game.city
   local first = (m.page or 1) == 1
-  if first and (a == "up" or a == "down") then
-    -- Which of the three rates left and right change.
-    m.rate = ((m.rate or 1) + (a == "up" and -2 or 0)) % #D.TAXES + 1
-    sfx.play("card")
-  elseif first and (a == "left" or a == "right") then
-    local key = D.TAXES[m.rate or 1].key
-    local tax = math.max(0, math.min(D.TAX_MAX, c[key] + (a == "left" and -1 or 1)))
-    if tax == c[key] then
-      sfx.play("error")
-    else
-      c[key] = tax
+  if first and (a == "left" or a == "right") then
+    local k = taxLevel(c) + (a == "left" and -1 or 1)
+    if D.TAX_LEVELS[k] then
+      c.tax = D.TAX_LEVELS[k].rate
       sim.survey(game.world, c)
       sfx.play("move")
+    else
+      sfx.play("error")
     end
   elseif a == "a" or a == "y" then
     -- The other page.
@@ -301,23 +359,16 @@ local function ledgerDraw(game, m)
   ly = ly + 4
   paper.line(x + 12, ly - 3, w - 24)
   local nudge = math.sin(love.timer.getTime() * 5) * 1.5
-  -- The three tax rates side by side: up and down pick one, left and right change it, and the line under says
-  -- what it brings in and what it costs.
-  local pick = m.rate or 1
-  for k, tx in ipairs(D.TAXES) do
-    local lx, rate, on = x + 14 + (k - 1) * 76, c[tx.key], k == pick
-    retro.text(tx.name, lx, ly + 1, { c = on and paper.wax or paper.faded })
-    if on then
-      retro.text("<", lx + 33 - nudge, ly + 1, { c = rate > 0 and paper.wax or paper.faded })
-      retro.text(">", lx + 62 + nudge, ly + 1, { c = rate < D.TAX_MAX and paper.wax or paper.faded })
-    end
-    retro.text(rate .. "%", lx + 50, ly + 1, { c = paper.ink, align = "center" })
-  end
-  local gold = "+" .. round(parts[pick] * (1 + c.bonus.tax) * turn) .. " gold a turn"
-  local line = pick == 1 and ("Homes: " .. gold .. ", mood " .. percent(s.taxScore))
-    or pick == 2 and ("Shops: " .. gold .. ", sell " .. percent(sim.keen(c.taxShop)))
-    or ("Works: " .. gold .. ", make " .. percent(sim.keen(c.taxWorks)))
-  retro.text(line, x + 14, ly + 13, { c = paper.note or paper.faded })
+  -- One tax setting: left and right step it, and the line under says what the step costs.
+  local k = taxLevel(c)
+  local level = D.TAX_LEVELS[k]
+  retro.text("Taxes", x + 14, ly + 1, { c = paper.wax })
+  retro.text("<", x + 58 - nudge, ly + 1, { c = k > 1 and paper.wax or paper.faded })
+  retro.text(level.name, x + 82, ly + 1, { c = paper.ink, align = "center" })
+  retro.text(">", x + 102 + nudge, ly + 1, { c = k < #D.TAX_LEVELS and paper.wax or paper.faded })
+  retro.text("+" .. round((parts[1] + parts[2] + parts[3]) * (1 + c.bonus.tax) * turn) .. " gold a turn", x + w - 14, ly + 1,
+    { c = paper.ink, align = "right" })
+  retro.text(level.text, x + 14, ly + 13, { c = paper.note or paper.faded })
   hud.hints({ { "A", "Life" }, { "B", "Back" } }, x + w - 12, y + h - 14, "right", paper.ink)
   paper.close()
 end
@@ -386,7 +437,6 @@ function P.inspect(game, x, y)
     add("Upkeep " .. D.BUILD.granary.upkeep .. " gold a turn.")
   elseif b and b.kind == "school" then
     add("Teaches " .. D.BUILD.school.serves .. " people within " .. D.BUILD.school.radius .. " tiles. " .. round(s.study) .. " study a turn.")
-    add(s.supply.school < 0.95 and "Short of wares: half strength." or "Takes 3 wares a turn.", s.supply.school < 0.95 and "coral" or nil)
     add("Upkeep " .. D.BUILD.school.upkeep .. " gold a turn. Work for " .. D.BUILD.school.jobs .. ".")
   elseif b and b.kind == "healer" then
     add("Tends " .. D.BUILD.healer.serves .. " people within " .. D.BUILD.healer.radius .. " tiles.")
@@ -398,7 +448,6 @@ function P.inspect(game, x, y)
     add("Upkeep " .. D.BUILD.watch.upkeep .. " gold a turn. Work for " .. D.BUILD.watch.jobs .. ".")
   elseif b and b.kind == "barracks" then
     add("The army may be " .. s.muster .. " larger. Guards " .. D.BUILD.barracks.guards .. " people.")
-    add(s.supply.barracks < 0.95 and "Short of ore: half strength." or "Takes 3 ore a turn.", s.supply.barracks < 0.95 and "coral" or nil)
     add("Upkeep " .. D.BUILD.barracks.upkeep .. " gold a turn. Work for " .. D.BUILD.barracks.jobs .. ".")
   elseif b and b.kind == "exchange" then
     add("Surplus food and goods sell for x" .. string.format("%.1f", s.lift) .. ".")
@@ -406,15 +455,13 @@ function P.inspect(game, x, y)
     add("Upkeep " .. D.BUILD.exchange.upkeep .. " gold a turn. Work for " .. D.BUILD.exchange.jobs .. ".")
   elseif b and b.kind == "monument" then
     add("Lifts the town's mood by " .. round(s.pride * 100) .. " points.", "lime")
-    add(s.supply.monument < 0.95 and "Short of stone: half strength." or "Takes 2 stone a turn.", s.supply.monument < 0.95 and "coral" or nil)
     add("Upkeep " .. D.BUILD.monument.upkeep .. " gold a turn.")
   elseif b and b.kind == "port" then
     add("Boats land " .. round(s.fish * D.TURN_TICKS) .. " food a turn.", "lime")
-    add(s.supply.port < 0.95 and "Short of timber: half strength." or "Takes 2 timber a turn.", s.supply.port < 0.95 and "coral" or nil)
     add("Upkeep " .. D.BUILD.port.upkeep .. " gold a turn. Work for " .. D.BUILD.port.jobs .. ".")
   elseif b and b.kind == "store" then
-    add("Holds " .. D.BUILD.store.holds .. " more of each good. Work for " .. D.BUILD.store.jobs .. ".")
-    add("Upkeep " .. D.BUILD.store.upkeep .. " gold a turn.")
+    add("Holds " .. D.BUILD.store.storage .. " more food and " .. D.BUILD.store.holds .. " more of each good.")
+    add("Upkeep " .. D.BUILD.store.upkeep .. " gold a turn. Work for " .. D.BUILD.store.jobs .. ".")
   elseif b and b.kind == "shop" then
     add("Sells wares to " .. D.SHOP_PEOPLE .. " people. Work for " .. D.BUILD.shop.jobs .. ".")
     add("The shops meet " .. percent(s.waresScore) .. " of what people want.", s.waresScore < 0.5 and "sun" or "lime")

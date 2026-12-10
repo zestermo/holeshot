@@ -38,7 +38,8 @@ local G = {
   help = {
     "Grow a village into a nation. X opens the build list. Hold A and move to paint roads and plots, then let go.",
     "Settlers build homes on plots near a road that reaches the town hall. Farmland feeds them; wells let homes grow.",
-    "A turn is 60 ticks. R2 runs time faster, L2 slower. Finish Turn is in the build list. Y inspects a tile.",
+    "The left stick moves a free pointer and the D-pad steps tile by tile; the right stick moves the view. A looks at a tile.",
+    "A turn is 60 ticks. R2 runs time faster, L2 slower. X opens the build tray: L1 and R1 turn its tabs.",
     "Select opens the world map. A on your land sends soldiers next door; X has recruits, claims, talks and End Turn.",
     "Battles are dice: attacker three, defender two, ties to the defender.",
   },
@@ -249,6 +250,7 @@ function G:begin(opts)
   self.screen = "city"
   self.setup = nil
   self.lesson = nil
+  self.known = {}
   self:enter()
   self.modal = map.advisor(self)
 end
@@ -292,6 +294,36 @@ function G:restore()
   self.screen = data.screen == "world" and "world" or "city"
   local lesson = tonumber(data.lesson)
   self.lesson = (lesson and Lessons.STEPS[lesson]) and lesson or nil
+  -- A save from before anything was kept out of sight opens whatever it has grown into without a word.
+  self.known = {}
+  if type(data.known) == "table" then
+    for _, u in ipairs(D.UNLOCKS) do self.known[u.id] = data.known[u.id] == true or nil end
+  end
+  self.quiet = type(data.known) ~= "table"
+end
+
+-- Opens what the realm has grown into. Each thing opens once and stays open; the news waits its turn in self.news.
+function G:reveal(quiet)
+  local known, r = self.known, self.realm
+  local people = self.towns[1].city.stat.pop
+  local works, trade = 0, 0
+  for _, t in ipairs(self.towns) do
+    local n = t.city.stat.count
+    works = works + n.quarry + n.mine + n.works
+    trade = trade + n.exchange
+  end
+  local met = {
+    governor = #self.towns > 1,
+    policies = next(r.policy) ~= nil,
+    deals = next(r.deals) ~= nil or trade > 0,
+    smoke = works > 0,
+  }
+  for _, u in ipairs(D.UNLOCKS) do
+    if not known[u.id] and (met[u.id] or (u.people and people >= u.people)) then
+      known[u.id] = true
+      if not quiet then self.news[#self.news + 1] = u.say end
+    end
+  end
 end
 
 function G:saveGame()
@@ -315,6 +347,7 @@ function G:saveGame()
     rng = self.rng:getState(),
     tool = self.tool or "",
     lesson = self.lesson or 0,
+    known = self.known,
   })
 end
 
@@ -347,6 +380,9 @@ function G:enter()
   self.done, self.queue = {}, {}
   self:refreshTowns()
   for _, t in ipairs(self.towns) do sim.survey(t.world, t.city) end
+  self.news, self.revealT = {}, 1
+  self:reveal(self.quiet)
+  self.quiet = nil
   self:countPeople()
   self.goldCount = juice.counter(math.floor(self.capital.gold))
   self.popCount = juice.counter(self.city.stat.pop)
@@ -793,7 +829,7 @@ function G:action(a)
   if step then
     if self.drag and self.drag.state == "confirm" then return end
     local cur = self.cur
-    if self:moveTo(cur.x + step[1], cur.y + step[2]) then cur.fx, cur.fy = cur.x + 0.5, cur.y + 0.5 end
+    if self:moveTo(cur.x + step[1], cur.y + step[2]) then cur.fx, cur.fy, cur.free = cur.x + 0.5, cur.y + 0.5, 0 end
   elseif a == "a" then
     self:press()
   elseif a == "b" then
@@ -806,6 +842,7 @@ function G:action(a)
     -- The maps of reach, one after another, then none.
     self.drag = nil
     local k = (self.overlay or 0) + 1
+    while D.MAPS[k] and D.MAPS[k].lock and not self.known[D.MAPS[k].lock] do k = k + 1 end
     self.overlay = k <= #D.MAPS and k or nil
     sfx.play("card", self.overlay and 1 or 0.8)
   elseif a == "l" then
@@ -831,6 +868,17 @@ function G:update(dt)
     if self.toast.t <= 0 then self.toast = nil end
   end
   if self.lesson and not self.ff then Lessons.update(self) end
+  if not self.ff then
+    self.revealT = (self.revealT or 0) - dt
+    if self.revealT <= 0 then
+      self.revealT = 1
+      self:reveal()
+    end
+    if self.news[1] and not self.toast and not self.modal then
+      self:say(table.remove(self.news, 1))
+      sfx.play("win", 1.2)
+    end
+  end
 
   if self.ff then
     for _ = 1, D.FF_PER_FRAME do
@@ -845,23 +893,31 @@ function G:update(dt)
   end
   if self.screen == "world" then return map.update(self, dt) end
 
-  local lx, ly = input.stick("left")
+  -- The right stick moves the view.
+  local lx, ly = input.stick("right")
   if lx ~= 0 or ly ~= 0 then
     view.pan(lx * D.PAN_SPEED * dt, ly * D.PAN_SPEED * dt)
     self.followT = 0
   end
 
   local d, cur = self.drag, self.cur
-  local rx, ry = input.stick("right")
+  local rx, ry = input.stick("left")
   if (rx ~= 0 or ry ~= 0) and not (d and d.state == "confirm") then
-    -- The stick pushes the cursor across the screen; that is turned into tile steps here.
+    -- The left stick moves a free pointer across the screen, and the tile under it is the one picked.
+    cur.free, self.followT = 1.5, 1.2
     local tw, th = view.tile()
     local u = rx * D.CURSOR_SPEED * dt / (tw / 2)
     local v = ry * D.CURSOR_SPEED * 0.5 * dt / (th / 2)
     cur.fx = clamp(cur.fx + (u + v) / 2, 0, N - 0.01)
     cur.fy = clamp(cur.fy + (v - u) / 2, 0, N - 0.01)
     self:moveTo(math.floor(cur.fx), math.floor(cur.fy))
+  elseif (cur.free or 0) > 0 then
+    cur.free = cur.free - dt
   end
+  -- The ring glides to the picked tile rather than jumping there.
+  if not cur.sx or math.abs(cur.x - cur.sx) + math.abs(cur.y - cur.sy) > 6 then cur.sx, cur.sy = cur.x, cur.y end
+  local glide = math.min(1, dt * 24)
+  cur.sx, cur.sy = cur.sx + (cur.x - cur.sx) * glide, cur.sy + (cur.y - cur.sy) * glide
   if self.followT > 0 then
     self.followT = self.followT - dt
     view.follow(cur.x, cur.y, dt)
@@ -950,9 +1006,26 @@ function G:drawOverlays()
     end
     view.ghost(tool, cur.x, cur.y, 0.8, ok and { 1, 1, 1 } or { 1, 0.5, 0.5 })
   end
-  view.ring(cur.x, cur.y, "white", 0.7 + 0.3 * math.sin(t * 6))
-  local sx, sy = view.toScreen(cur.x, cur.y)
-  retro.text("~", sx - 3, sy - 11 + math.sin(t * 5) * 1.5, { c = "sun", shadow = true })
+  -- What a running lesson points at: a glow on the tiles and a bobbing mark over the first.
+  if self.lesson and self.at == 1 and not d and not o then
+    for k, m in ipairs(Lessons.marks(self)) do
+      view.tint(m.x, m.y, "sun", 0.3 + 0.2 * math.sin(t * 5 + k))
+      if k == 1 then
+        local mx, my = view.toScreen(m.x, m.y)
+        retro.text("~", mx - 3, my - 16 + math.sin(t * 4) * 3, { c = "white", shadow = true })
+      end
+    end
+  end
+  local rx, ry = cur.sx or cur.x, cur.sy or cur.y
+  view.ring(rx, ry, "white", 0.7 + 0.3 * math.sin(t * 6))
+  if (cur.free or 0) > 0 then
+    -- The free pointer, tip on the exact spot.
+    local px, py = view.toScreen(cur.fx, cur.fy)
+    view.plain("i_point", math.floor(px), math.floor(py), math.min(1, cur.free * 3))
+  else
+    local sx, sy = view.toScreen(rx, ry)
+    retro.text("~", sx - 3, sy - 11 + math.sin(t * 5) * 1.5, { c = "sun", shadow = true })
+  end
 end
 
 function G:draw()

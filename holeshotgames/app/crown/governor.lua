@@ -262,16 +262,16 @@ function G.run(town)
         end
       end
     elseif step == "store" then
-      local cost = D.BUILD.granary.cost
-      if s.storage > 0 and c.food >= s.storage * 0.98 and budget >= cost and not pending(w, "granary") then
+      local cost = D.BUILD.store.cost
+      if s.storage > 0 and c.food >= s.storage * 0.98 and budget >= cost and not pending(w, "store") then
         local hall = w.hall
-        local x, y = site(w, "granary", function(px, py)
+        local x, y = site(w, "store", function(px, py)
           return -(math.abs(px - hall.x) + math.abs(py - hall.y))
         end)
         if x then
-          w:add("granary", x, y, D.BUILD.granary.ticks)
+          w:add("store", x, y, D.BUILD.store.ticks)
           pay(cost)
-          did[#did + 1] = "raised a granary"
+          did[#did + 1] = "raised a storehouse"
         end
       end
     end

@@ -687,16 +687,16 @@ function M.orders(game)
   end)
   local laws = 0
   for _ in pairs(r.policy) do laws = laws + 1 end
-  add("Policies", laws > 0 and (laws .. " in force") or nil, "Laws for the whole nation: rationing, public works, education and more.", function(g)
+  if game.known.policies then add("Policies", laws > 0 and (laws .. " in force") or nil, "Laws for the whole nation: rationing, public works, education and more.", function(g)
     sfx.play("select")
     g.modal = M.policies(g)
-  end)
+  end) end
   local deals = 0
   for _ in pairs(r.deals) do deals = deals + 1 end
-  add("Trade goods", deals > 0 and (deals .. (deals == 1 and " deal" or " deals")) or nil, "Buy and sell food and goods over your trade routes.", function(g)
+  if game.known.deals then add("Trade goods", deals > 0 and (deals .. (deals == 1 and " deal" or " deals")) or nil, "Buy and sell food and goods over your trade routes.", function(g)
     sfx.play("select")
     g.modal = M.trade(g)
-  end)
+  end) end
   add("Diplomacy", nil, "Every other nation and how you stand with it.", function(g)
     sfx.play("select")
     g.modal = M.nations(g)
@@ -1003,12 +1003,13 @@ end
 
 function M.update(game, dt)
   local m, a = game.map, game.realm.atlas
-  local lx, ly = input.stick("left")
+  -- As in a town: the right stick moves the view, the left a pointer that picks the land under it.
+  local lx, ly = input.stick("right")
   if lx ~= 0 or ly ~= 0 then
     m.cam.x, m.cam.y = m.cam.x + lx * D.MAP_PAN * dt / m.zoom, m.cam.y + ly * D.MAP_PAN * dt / m.zoom
     m.followT = 0
   end
-  local rx, ry = input.stick("right")
+  local rx, ry = input.stick("left")
   if rx ~= 0 or ry ~= 0 then
     m.ptr.x = clamp(m.ptr.x + rx * D.MAP_POINTER * dt / m.zoom, 0, a.pw - 1)
     m.ptr.y = clamp(m.ptr.y + ry * D.MAP_POINTER * dt / m.zoom, 0, a.ph - 1)

@@ -52,7 +52,7 @@ end
 
 function S.new()
   return {
-    gold = D.START_GOLD, food = D.START_FOOD, happy = 0.6, tax = D.TAX_START, taxShop = D.TAX_START, taxWorks = D.TAX_START, turn = 1, tick = 0, phase = "plan", popAcc = 0, market = 1,
+    gold = D.START_GOLD, food = D.START_FOOD, happy = 0.6, tax = D.TAX_START, turn = 1, tick = 0, phase = "plan", popAcc = 0, market = 1,
     stock = goods(),
     stat = newStat(), log = newLog(D.START_GOLD, 0),
     bonus = Tech.NONE,   -- what the nation's discoveries change; the game keeps it current, it is not saved
@@ -60,7 +60,7 @@ function S.new()
 end
 
 function S.pack(c)
-  return { gold = c.gold, food = c.food, happy = c.happy, tax = c.tax, taxShop = c.taxShop, taxWorks = c.taxWorks, turn = c.turn, tick = c.tick, phase = c.phase, popAcc = c.popAcc, market = c.market,
+  return { gold = c.gold, food = c.food, happy = c.happy, tax = c.tax, turn = c.turn, tick = c.tick, phase = c.phase, popAcc = c.popAcc, market = c.market,
     log = c.log, stock = c.stock }
 end
 
@@ -70,9 +70,12 @@ function S.unpack(data)
     assert(type(data[k]) == "number", "Crown save is missing " .. k)
     c[k] = data[k]
   end
-  -- A save from before there were three rates has the one.
-  c.taxShop = type(data.taxShop) == "number" and data.taxShop or c.tax
-  c.taxWorks = type(data.taxWorks) == "number" and data.taxWorks or c.tax
+  -- An older save may hold any rate: it becomes the nearest of the three steps.
+  local near = D.TAX_LEVELS[1].rate
+  for _, level in ipairs(D.TAX_LEVELS) do
+    if math.abs(level.rate - c.tax) < math.abs(near - c.tax) then near = level.rate end
+  end
+  c.tax = near
   assert(data.phase == "plan" or data.phase == "dev", "Crown save has an unknown phase")
   c.phase = data.phase
   if type(data.market) == "number" then c.market = max(1, min(2, data.market)) end
@@ -103,7 +106,7 @@ function S.taxParts(c)
   local works = (count.camp * B.camp.jobs + count.quarry * B.quarry.jobs + count.mine * B.mine.jobs + count.works * B.works.jobs) * s.labor
   local home = max(0, s.employed - shop - works)
   local k = D.TAX_PER_WORKER
-  return home * c.tax * k, shop * c.taxShop * k, works * c.taxWorks * k
+  return home * c.tax * k, shop * c.tax * k, works * c.tax * k
 end
 
 -- How keen shopkeepers or works are under a tax rate: 1 at the starting rate, more below it and less above.
@@ -350,7 +353,7 @@ local function develop(w, c, rng)
   local raised = false
   if not foodShort and s.spare >= 2 then
     local pend = s.pending
-    if s.count.shop + pend.shop < floor(s.pop / D.SHOP_PEOPLE * S.keen(c.taxShop)) then
+    if s.count.shop + pend.shop < floor(s.pop / D.SHOP_PEOPLE * S.keen(c.tax)) then
       local i = pickPlot(w, rng, D.COM, D.COM_REACH)
       if i then
         local x, y = W.xy(i)
@@ -442,7 +445,7 @@ function S.tick(w, c, rng, done)
   -- Goods. Everything is worked out from what was in the stores when the tick began, so the order the works are
   -- counted in can never make something from nothing.
   local stock, made, used, count, labor = c.stock, s.made, s.used, s.count, s.labor
-  local craft = labor * (1 + c.bonus.craft) * S.keen(c.taxWorks)
+  local craft = labor * (1 + c.bonus.craft) * S.keen(c.tax)
   made.timber = count.camp * D.BUILD.camp.rate * craft
   made.stone = count.quarry * D.BUILD.quarry.rate * craft
   made.ore = count.mine * D.BUILD.mine.rate * craft
@@ -464,7 +467,7 @@ function S.tick(w, c, rng, done)
     end
   end
   local demand = s.pop * D.WARES_NEED
-  local bought = min(demand, count.shop * D.BUILD.shop.sells * labor * S.keen(c.taxShop), stock.wares - used.wares)
+  local bought = min(demand, count.shop * D.BUILD.shop.sells * labor * S.keen(c.tax), stock.wares - used.wares)
   used.wares = used.wares + bought
   local over = 0
   for _, g in ipairs(GOODS) do

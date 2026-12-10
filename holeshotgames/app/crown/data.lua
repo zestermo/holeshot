@@ -30,16 +30,17 @@ D.NEAR = 2             -- how far a works plot looks for woods or rock
 D.BUILD = {
   hall = { name = "Town hall", w = 2, h = 2, jobs = 6, storage = 150, upkeep = 0, ticks = 0, guards = 40, radius = 9 },
   well = { name = "Well", w = 1, h = 1, cost = 30, jobs = 1, upkeep = 1, ticks = 8, radius = 6 },
+  -- The granary can no longer be built: the storehouse holds food too. Towns saved with one keep it.
   granary = { name = "Granary", w = 2, h = 2, cost = 60, jobs = 2, storage = 250, upkeep = 2, ticks = 14 },
-  store = { name = "Storehouse", w = 2, h = 2, cost = 80, jobs = 2, holds = 120, upkeep = 2, ticks = 14 },
-  -- Services. uses: a good and how much of it one building takes in a turn; short of it, the building does half.
-  school = { name = "School", w = 2, h = 2, cost = 120, jobs = 3, upkeep = 3, ticks = 20, uses = { "wares", 3 }, study = 4, serves = 100, radius = 9 },
+  store = { name = "Storehouse", w = 2, h = 2, cost = 90, jobs = 3, storage = 250, holds = 120, upkeep = 3, ticks = 14 },
+  -- Services cost gold to run and nothing else.
+  school = { name = "School", w = 2, h = 2, cost = 120, jobs = 3, upkeep = 5, ticks = 20, study = 4, serves = 100, radius = 9 },
   healer = { name = "Healer", w = 1, h = 1, cost = 70, jobs = 2, upkeep = 2, ticks = 10, serves = 60, growth = 0.01, radius = 7 },
   watch = { name = "Watch post", w = 1, h = 1, cost = 50, jobs = 2, upkeep = 2, ticks = 10, guards = 80, radius = 7 },
-  barracks = { name = "Barracks", w = 2, h = 2, cost = 150, jobs = 3, upkeep = 4, ticks = 24, uses = { "ore", 3 }, muster = 6, guards = 120, radius = 9 },
+  barracks = { name = "Barracks", w = 2, h = 2, cost = 150, jobs = 3, upkeep = 6, ticks = 24, muster = 6, guards = 120, radius = 9 },
   exchange = { name = "Trade hall", w = 2, h = 2, cost = 110, jobs = 3, upkeep = 2, ticks = 18, lift = 0.5, trade = 20 },
-  monument = { name = "Monument", w = 1, h = 1, cost = 250, jobs = 0, upkeep = 3, ticks = 40, uses = { "stone", 2 }, mood = 0.05, radius = 10 },
-  port = { name = "Port", w = 2, h = 2, cost = 180, jobs = 4, upkeep = 4, ticks = 24, uses = { "timber", 2 }, fish = 0.3, water = true },
+  monument = { name = "Monument", w = 1, h = 1, cost = 250, jobs = 0, upkeep = 5, ticks = 40, mood = 0.05, radius = 10 },
+  port = { name = "Port", w = 2, h = 2, cost = 180, jobs = 4, upkeep = 6, ticks = 24, fish = 0.3, water = true },
   -- private: raised by the townsfolk on a plot, which stays painted under it.
   house = { name = "Home", w = 1, h = 1, ticks = 6, private = true },
   farm = { name = "Farm", w = 1, h = 1, jobs = 2, ticks = 4, private = true },
@@ -69,8 +70,8 @@ D.MAPS = {
   { id = "care", name = "Healers" },
   { id = "school", name = "Schools" },
   { id = "guard", name = "Watch" },
-  { id = "smoke", name = "Smoke", bad = true },
-  { id = "value", name = "Value", value = true },
+  { id = "smoke", name = "Smoke", bad = true, lock = "smoke" },
+  { id = "value", name = "Value", value = true, lock = "value" },
 }
 -- Land value, 0 to 1: what each thing in reach of a plot adds, and what smoke takes away. scene is open water or
 -- woods within D.SCENE_NEAR tiles.
@@ -116,11 +117,22 @@ D.FOOD_MARGIN = 1.2        -- farms keep spreading until they could grow this mu
 D.EXPORT_PRICE = 0.1       -- gold for each food that does not fit in storage
 D.TAX_START, D.TAX_MAX = 10, 20
 D.TAX_PER_WORKER = 0.0025  -- gold per worker, per tick, per tax point
--- Three rates. Every worker pays at the rate of where they work: shops, works (camps, quarries, mines, workshops),
--- or homes for the fields and the services. The homes rate weighs on the mood; the other two on what shops sell
--- and works make: D.TAX_DRAG more at no tax, as much less at twice the starting rate.
-D.TAXES = { { key = "tax", name = "Homes" }, { key = "taxShop", name = "Shops" }, { key = "taxWorks", name = "Works" } }
+-- One setting with three steps. Tax weighs on the mood, and on what shops sell and works make: D.TAX_DRAG more at
+-- no tax, as much less at twice the starting rate.
+D.TAX_LEVELS = {
+  { name = "Low", rate = 5, text = "Happier people, busier shops." },
+  { name = "Fair", rate = 10, text = "The middle road." },
+  { name = "High", rate = 15, text = "More gold, sour mood, slow shops." },
+}
 D.TAX_DRAG = 0.3
+-- What stays out of sight until the realm has grown into it. people: in the capital. say: the news when it opens.
+D.UNLOCKS = {
+  { id = "governor", people = 40, say = "New: a Governor can run a town. X, Town" },
+  { id = "policies", people = 60, say = "New: Policies, in the world map's Orders" },
+  { id = "deals", people = 100, say = "New: Trade goods, in the world map's Orders" },
+  { id = "smoke", say = "New: the Smoke map. Y cycles the maps" },
+  { id = "value", people = 80, say = "New: the Land value map. Y cycles the maps" },
+}
 -- Which of the three looks buildings take in each age: thatch and timber, then masonry and brick, then brick,
 -- steel and concrete. A building keeps the look of the age it was raised or last grew in until the town renews it.
 D.LOOK = { 1, 1, 2, 2, 3, 3 }
@@ -134,7 +146,7 @@ D.GROW_MIN, D.GROW_MAX = -0.03, 0.05   -- natural growth per turn at the worst a
 D.MOVE_IN_BASE, D.MOVE_IN_MAX = 0.06, 0.5
 
 D.PAN_SPEED = 150          -- camera, screen units per second
-D.CURSOR_SPEED = 110       -- right-stick cursor, screen units per second
+D.CURSOR_SPEED = 120       -- the left stick's free pointer, screen units per second
 
 D.TOOLS = {
   { id = "road", name = "Road", price = D.COST.road, per = true, icon = "o_road10",
@@ -149,31 +161,29 @@ D.TOOLS = {
     text = "Shops sell wares to the town: gold for you and a better mood. One serves 30 people." },
   { id = "well", name = "Well", price = D.BUILD.well.cost, icon = "o_well",
     text = "Water for homes within 6 tiles, so huts can grow. Needs clear ground by a road." },
-  { id = "granary", name = "Granary", price = D.BUILD.granary.cost, icon = "o_granary", half = true,
-    text = "Stores 250 more food; the rest is sold. Needs clear ground by a road." },
   { id = "store", name = "Storehouse", price = D.BUILD.store.cost, icon = "o_store", half = true,
-    text = "Holds 120 more timber, stone, ore and wares; what does not fit is sold cheap." },
+    text = "Holds 250 more food and 120 more of each good. What does not fit is sold cheap." },
   { id = "healer", name = "Healer", price = D.BUILD.healer.cost, icon = "o_healer",
     text = "Tends 60 people within 7 tiles. A healthy town works harder, grows faster and sickens less." },
   { id = "watch", name = "Watch post", price = D.BUILD.watch.cost, icon = "o_watch",
     text = "Guards 80 people within 7 tiles. A safe town loses less to thieves, fire and unrest." },
   { id = "school", name = "School", price = D.BUILD.school.cost, icon = "o_school", half = true,
-    text = "Teaches 100 people within 9 tiles: 4 study a turn and better workshops. Takes 3 wares a turn." },
+    text = "Teaches 100 people within 9 tiles: 4 study a turn and better workshops." },
   { id = "exchange", name = "Trade hall", price = D.BUILD.exchange.cost, icon = "o_exchange", half = true,
     text = "Surplus food and goods sell for half as much again. Trade may pay 20 more a turn." },
   { id = "barracks", name = "Barracks", price = D.BUILD.barracks.cost, icon = "o_barracks", half = true,
-    text = "Your army may be 6 soldiers larger, and 120 people are guarded. Takes 3 ore a turn." },
+    text = "Your army may be 6 soldiers larger, and 120 people are guarded." },
   { id = "port", name = "Port", price = D.BUILD.port.cost, icon = "o_port", half = true,
-    text = "Must touch water. Fishing boats land 18 food a turn. Takes 2 timber a turn." },
+    text = "Must touch water. Fishing boats land 18 food a turn." },
   { id = "monument", name = "Monument", price = D.BUILD.monument.cost, icon = "o_monument", half = true,
-    text = "Lifts the town's mood by 5 points and the land value within 10 tiles. Takes 2 stone a turn." },
+    text = "Lifts the town's mood by 5 points and the land value within 10 tiles." },
   { id = "clear", name = "Clear", icon = "i_clear",
     text = "Removes roads, plots, buildings and trees." },
   { id = "ledger", name = "Town ledger", icon = "i_ledger",
     text = "Taxes, food, work and the mood of the town." },
   { id = "alerts", name = "Alerts", icon = "i_alert",
     text = "What needs you, in every town. A takes you there." },
-  { id = "governor", name = "Governor", icon = "i_gov",
+  { id = "governor", name = "Governor", icon = "i_gov", lock = "governor",
     text = "Leave this town to a governor, within a spending limit." },
   { id = "research", name = "Research", icon = "i_lore",
     text = "Choose what your scholars study. Each discovery changes a rule for good." },
@@ -184,6 +194,20 @@ D.TOOLS = {
 }
 D.TOOL = {}
 for _, t in ipairs(D.TOOLS) do D.TOOL[t.id] = t end
+-- The build tray shows the tools on three tabs, six to a row, each with a short label under its picture.
+D.TABS = { "Plots", "Buildings", "Town" }
+D.TRAY = { {}, {}, {} }
+for _, r in ipairs({
+  { "road", 1, "Road" }, { "res", 1, "Homes" }, { "farm", 1, "Farms" }, { "ind", 1, "Works" }, { "com", 1, "Market" }, { "clear", 1, "Clear" },
+  { "well", 2, "Well" }, { "store", 2, "Store" }, { "healer", 2, "Healer" }, { "watch", 2, "Watch" },
+  { "school", 2, "School" }, { "exchange", 2, "Trade" }, { "barracks", 2, "Army" }, { "port", 2, "Port" }, { "monument", 2, "Statue" },
+  { "ledger", 3, "Ledger" }, { "alerts", 3, "Alerts" }, { "research", 3, "Study" }, { "governor", 3, "Govern" }, { "lessons", 3, "Lesson" },
+  { "finish", 3, "End" },
+}) do
+  local t = assert(D.TOOL[r[1]], "Unknown tool in the tray")
+  t.tab, t.short = r[2], r[3]
+  table.insert(D.TRAY[r[2]], t)
+end
 
 ---------------------------------------------------------------- the world
 
